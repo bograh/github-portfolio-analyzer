@@ -1,10 +1,66 @@
-import { Entity, PrimaryGeneratedColumn } from 'typeorm';
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  CreateDateColumn,
+  ManyToOne,
+  JoinColumn,
+} from 'typeorm';
+import { Repo } from './repo.entity';
+import { AnalysisJob } from './analysis-job.entity';
 
 @Entity('repo_analyses')
 export class RepoAnalysis {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
 
-  // TODO: repo relation, AI output (purpose, stack, patterns, completeness),
-  // complexity score, resume-readiness score, generated summary, resume bullet
+  @ManyToOne(() => Repo, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'repoId' })
+  repo!: Repo;
+
+  @Column()
+  repoId!: string;
+
+  @ManyToOne(() => AnalysisJob, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'jobId' })
+  job!: AnalysisJob;
+
+  @Column()
+  jobId!: string;
+
+  @Column({ type: 'text' })
+  purpose!: string;
+
+  @Column({ type: 'simple-json', default: '[]' })
+  techStack!: string[];
+
+  @Column({ type: 'text', nullable: true })
+  architecturalPatterns!: string | null;
+
+  @Column({ type: 'text', nullable: true })
+  completeness!: string | null;
+
+  @Column({ type: 'simple-json', default: '[]' })
+  notableQualities!: string[];
+
+  @Column({ type: 'float', default: 0 })
+  complexityScore!: number;
+
+  @Column({ type: 'float', default: 0 })
+  resumeReadinessScore!: number;
+
+  @Column({ type: 'float', default: 0 })
+  compositeScore!: number;
+
+  @Column({ type: 'text', nullable: true })
+  summary!: string | null;
+
+  @Column({ type: 'text', nullable: true })
+  resumeBullet!: string | null;
+
+  @Column({ type: 'simple-json', nullable: true })
+  rawAiResponse!: unknown;
+
+  @CreateDateColumn()
+  createdAt!: Date;
 }

@@ -8,15 +8,21 @@ import { Repository } from 'typeorm';
 import { AnalysisService } from './analysis.service';
 import { AnalysisJob } from '../database/entities/analysis-job.entity';
 import { Repo } from '../database/entities/repo.entity';
+import { RepoAnalysis } from '../database/entities/repo-analysis.entity';
 import { GithubService } from '../github/github.service';
 import { ScoringService } from '../scoring/scoring.service';
+import { LlmService } from './llm.service';
 
 describe('AnalysisService', () => {
   let service: AnalysisService;
   let mockJobRepo: Partial<Record<keyof Repository<AnalysisJob>, jest.Mock>>;
   let mockRepoRepo: Partial<Record<keyof Repository<Repo>, jest.Mock>>;
+  let mockRepoAnalysisRepo: Partial<
+    Record<keyof Repository<RepoAnalysis>, jest.Mock>
+  >;
   let mockGithubService: Partial<Record<keyof GithubService, jest.Mock>>;
   let mockScoringService: Partial<Record<keyof ScoringService, jest.Mock>>;
+  let mockLlmService: Partial<Record<keyof LlmService, jest.Mock>>;
   let lastSavedJob: Partial<AnalysisJob>;
 
   beforeEach(async () => {
@@ -30,14 +36,26 @@ describe('AnalysisService', () => {
 
     mockRepoRepo = {
       find: jest.fn(),
+      findOne: jest.fn(),
+    };
+
+    mockRepoAnalysisRepo = {
+      findOne: jest.fn(),
+      create: jest.fn(),
+      save: jest.fn(),
     };
 
     mockGithubService = {
       fetchAndUpsertRepos: jest.fn(),
+      fetchRepoContents: jest.fn(),
     };
 
     mockScoringService = {
       scoreHeuristic: jest.fn(),
+    };
+
+    mockLlmService = {
+      analyzeRepo: jest.fn(),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -52,12 +70,20 @@ describe('AnalysisService', () => {
           useValue: mockRepoRepo,
         },
         {
+          provide: getRepositoryToken(RepoAnalysis),
+          useValue: mockRepoAnalysisRepo,
+        },
+        {
           provide: GithubService,
           useValue: mockGithubService,
         },
         {
           provide: ScoringService,
           useValue: mockScoringService,
+        },
+        {
+          provide: LlmService,
+          useValue: mockLlmService,
         },
       ],
     }).compile();
@@ -215,6 +241,68 @@ describe('AnalysisService', () => {
 
       expect(lastSavedJob.status).toBe('failed');
       expect(lastSavedJob.error).toBe('GitHub API error');
+    });
+  });
+
+  describe('analyzeCandidate', () => {
+    it('fetches contents, calls the LLM, and persists a new analysis', async () => {
+      const repo: Partial<Repo> = {
+        id: 'repo-1',
+        name: 'repo-a',
+        fullName: 'user/repo-a',
+        description: 'desc',
+        language: 'TypeScript',
+      };
+
+      mockRepoRepo.findOne!.mockResolvedValue(repo);
+      mockGithubService.fetchRepoContents!.mockResolvedValue({
+        readme: '# hi',
+        manifestFiles: [],
+        sampledSourceFiles: [],
+      });
+      mockLlmService.analyzeRepo!.mockResolvedValue({
+        purpose: 'A tool',
+        techStack: ['TypeScript'],
+        architecturalPatterns: 'modular',
+        completeness: 'complete',
+        notableQualities: ['tests'],
+        complexityScore: 0.7,
+        resumeReadinessScore: 0.8,
+        summary: 'A neat tool.',
+        resumeBullet: 'Built a neat tool.',
+        raw: { purpose: 'A tool' },
+      });
+      mockRepoAnalysisRepo.findOne!.mockResolvedValue(null);
+      mockRepoAnalysisRepo.create!.mockImplementation(
+        (v: Partial<RepoAnalysis>) => ({ ...v }),
+      );
+      mockRepoAnalysisRepo.save!.mockImplementation(
+        (v: Partial<RepoAnalysis>) => Promise.resolve({ id: 'ra-1', ...v }),
+      );
+
+      const result = await service.analyzeCandidate(
+        'job-1',
+        'repo-1',
+        'token',
+      );
+
+      expect(mockGithubService.fetchRepoContents).toHaveBeenCalledWith(
+        'token',
+        'user',
+        'repo-a',
+      );
+      expect(mockLlmService.analyzeRepo).toHaveBeenCalledTimes(1);
+      expect(result.jobId).toBe('job-1');
+      expect(result.repoId).toBe('repo-1');
+      expect(result.purpose).toBe('A tool');
+      expect(result.complexityScore).toBe(0.7);
+    });
+
+    it('throws when the repo is missing', async () => {
+      mockRepoRepo.findOne!.mockResolvedValue(null);
+      await expect(
+        service.analyzeCandidate('job-1', 'missing', 'token'),
+      ).rejects.toThrow('not found');
     });
   });
 

@@ -144,7 +144,7 @@
 
 **Tasks:**
 
-#### Task 3.1: GithubService — file tree + content fetching
+#### Task 3.1: GithubService — file tree + content fetching — ✅ Done
 
 **Files:**
 - Modify: `backend/src/github/github.service.ts` (add tree/content methods)
@@ -152,7 +152,7 @@
 **Interfaces:**
 - Produces: `GithubService.fetchFileTree(accessToken, owner, repo) → TreeNode[]`, `GithubService.fetchFileContent(accessToken, owner, repo, path) → string`, `GithubService.fetchRepoContents(accessToken, owner, repo) → { readme, manifestFiles, sampledSourceFiles }`. Deep-read strategy per PRD §9: always include README, manifest/config files, entry points (e.g. `main.go`, `index.ts`); sample 5-10 largest/most-central source files by directory depth.
 
-#### Task 3.2: RepoAnalysis entity
+#### Task 3.2: RepoAnalysis entity — ✅ Done
 
 **Files:**
 - Modify: `backend/src/database/entities/repo-analysis.entity.ts`
@@ -160,7 +160,7 @@
 **Interfaces:**
 - Produces: `RepoAnalysis` entity with columns: `id`, `repoId` (relation to Repo), `jobId` (relation to AnalysisJob), `purpose` (string), `techStack` (string[]), `architecturalPatterns` (string), `completeness` (string), `notableQualities` (string[]), `complexityScore` (number 0-1), `resumeReadinessScore` (number 0-1), `compositeScore` (number 0-1), `summary` (string), `resumeBullet` (string), `rawAiResponse` (json), `createdAt`.
 
-#### Task 3.3: LLM service
+#### Task 3.3: LLM service — ✅ Done
 
 **Files:**
 - Create: `backend/src/analysis/llm.service.ts`
@@ -168,7 +168,9 @@
 **Interfaces:**
 - Produces: `LlmService.analyzeRepo(repoContext: RepoContext) → RepoAnalysisResult`. Sends a structured prompt to the OpenAI-compatible API using `response_format: { type: "json_object" }`, requesting: `{ purpose, tech_stack, architectural_patterns, completeness, notable_qualities, complexity_score, resume_readiness_score, summary (2-3 sentences), resume_bullet }`. Handles retries on rate-limit (429) with exponential backoff.
 
-#### Task 3.4: AnalysisService — run pass 2 on a single repo
+#### Task 3.4: AnalysisService — run pass 2 on a single repo — ✅ Done
+
+> **Note:** `analyzeCandidate(jobId, repoId, accessToken)` takes an explicit `jobId` (refining the plan's `(candidateId, accessToken)` signature) because the Task 3.2 `RepoAnalysis` entity carries a `jobId` FK.
 
 **Files:**
 - Modify: `backend/src/analysis/analysis.service.ts`
