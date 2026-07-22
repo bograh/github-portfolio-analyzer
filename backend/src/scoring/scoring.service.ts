@@ -1,6 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { Repo } from '../database/entities/repo.entity';
-import { HeuristicScore } from './dto/score.dto';
+import { RepoAnalysis } from '../database/entities/repo-analysis.entity';
+import { HeuristicScore, RankedRepo } from './dto/score.dto';
+
+// Composite score weights (PRD §8): cheap heuristics inform, AI deep-read decides.
+const HEURISTIC_WEIGHT = 0.3;
+const AI_WEIGHT = 0.7;
 
 @Injectable()
 export class ScoringService {
@@ -19,6 +24,50 @@ export class ScoringService {
       0.35 * recencyScore + 0.4 * substanceScore + 0.25 * readmeScore;
 
     return { recencyScore, substanceScore, readmeScore, totalScore };
+  }
+
+  /**
+   * Blend pass 1 heuristics (30%) and pass 2 AI scores (70%) into a composite
+   * ranking. Returns repos sorted by composite score, highest first, with a
+   * 1-based rank assigned.
+   */
+  rank(analyses: RepoAnalysis[], repos: Repo[]): RankedRepo[] {
+    const repoById = new Map(repos.map((r) => [r.id, r]));
+
+    const ranked = analyses
+      .map((analysis) => {
+        const repo = repoById.get(analysis.repoId);
+        if (!repo) return null;
+
+        const heuristicsBreakdown = this.scoreHeuristic(repo);
+        const heuristicTotal = heuristicsBreakdown?.totalScore ?? 0;
+
+        const aiScore =
+          (analysis.complexityScore + analysis.resumeReadinessScore) / 2;
+        const compositeScore =
+          HEURISTIC_WEIGHT * heuristicTotal + AI_WEIGHT * aiScore;
+
+        return {
+          repo,
+          analysis,
+          rank: 0,
+          heuristicsBreakdown,
+          aiBreakdown: {
+            complexityScore: analysis.complexityScore,
+            resumeReadinessScore: analysis.resumeReadinessScore,
+            aiScore,
+          },
+          compositeScore,
+        } satisfies RankedRepo;
+      })
+      .filter((entry): entry is RankedRepo => entry !== null);
+
+    ranked.sort((a, b) => b.compositeScore - a.compositeScore);
+    ranked.forEach((entry, index) => {
+      entry.rank = index + 1;
+    });
+
+    return ranked;
   }
 
   private computeRecencyScore(pushedAt: Date | null | undefined): number {

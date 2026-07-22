@@ -3,13 +3,18 @@ import {
   Post,
   Get,
   Param,
+  Query,
   Req,
   UseGuards,
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { AnalysisService } from './analysis.service';
+import {
+  AnalysisService,
+  type ResultsSort,
+  type ResultsFilter,
+} from './analysis.service';
 import { AuthGuard } from '../auth/auth.guard';
 import { AuthService } from '../auth/auth.service';
 import { GithubConnection } from '../database/entities/github-connection.entity';
@@ -54,6 +59,16 @@ export class AnalysisController {
   @UseGuards(AuthGuard)
   async runPass2(@Param('jobId') jobId: string) {
     return this.analysisService.runPass2(jobId);
+  }
+
+  @Get(':jobId/results')
+  @UseGuards(AuthGuard)
+  async getResults(
+    @Param('jobId') jobId: string,
+    @Query('sort') sort?: ResultsSort,
+    @Query('filter') filter?: ResultsFilter,
+  ) {
+    return this.analysisService.getResults(jobId, sort, filter);
   }
 
   @Get(':jobId')

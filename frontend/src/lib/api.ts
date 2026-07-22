@@ -91,3 +91,52 @@ export async function runPass2(
 ): Promise<{ jobId: string; queued: number }> {
   return apiFetch(`/analysis/${jobId}/run-pass-2`, { method: 'POST' });
 }
+
+export interface RankedRepo {
+  rank: number;
+  compositeScore: number;
+  repo: {
+    id: string;
+    name: string;
+    fullName: string;
+    description: string | null;
+    language: string | null;
+  };
+  analysis: {
+    id: string;
+    purpose: string;
+    techStack: string[];
+    summary: string | null;
+    resumeBullet: string | null;
+    notableQualities: string[];
+    pinned?: boolean;
+  };
+  aiBreakdown: {
+    complexityScore: number;
+    resumeReadinessScore: number;
+    aiScore: number;
+  };
+}
+
+export type ResultsSort =
+  | 'compositeScore'
+  | 'complexityScore'
+  | 'resumeReadinessScore'
+  | 'name';
+export type ResultsFilter = 'all' | 'top10';
+
+export interface ResultsResponse {
+  top10: RankedRepo[];
+  remaining: RankedRepo[];
+  job: AnalysisJob;
+}
+
+export async function getResults(
+  jobId: string,
+  sort: ResultsSort = 'compositeScore',
+  filter: ResultsFilter = 'all',
+): Promise<ResultsResponse> {
+  return apiFetch<ResultsResponse>(
+    `/analysis/${jobId}/results?sort=${sort}&filter=${filter}`,
+  );
+}

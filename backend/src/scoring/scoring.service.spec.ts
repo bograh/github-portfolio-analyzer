@@ -159,4 +159,45 @@ describe('ScoringService', () => {
       });
     });
   });
+
+  describe('rank', () => {
+    it('blends heuristic (30%) and AI (70%) scores and ranks descending', () => {
+      const repoA = makeRepo({ id: 'repo-a', name: 'alpha', size: 2000 });
+      const repoB = makeRepo({ id: 'repo-b', name: 'beta', size: 2000 });
+
+      const analyses = [
+        {
+          id: 'ra-a',
+          repoId: 'repo-a',
+          complexityScore: 0.4,
+          resumeReadinessScore: 0.4,
+        },
+        {
+          id: 'ra-b',
+          repoId: 'repo-b',
+          complexityScore: 0.9,
+          resumeReadinessScore: 0.9,
+        },
+      ] as unknown as import('../database/entities/repo-analysis.entity').RepoAnalysis[];
+
+      const ranked = service.rank(analyses, [repoA, repoB]);
+
+      expect(ranked).toHaveLength(2);
+      // repo-b has the higher AI score, so it should rank first.
+      expect(ranked[0].repo.id).toBe('repo-b');
+      expect(ranked[0].rank).toBe(1);
+      expect(ranked[1].rank).toBe(2);
+
+      const heuristic = service.scoreHeuristic(repoB)!.totalScore;
+      const expectedComposite = 0.3 * heuristic + 0.7 * 0.9;
+      expect(ranked[0].compositeScore).toBeCloseTo(expectedComposite, 10);
+    });
+
+    it('skips analyses whose repo is missing', () => {
+      const analyses = [
+        { id: 'ra-x', repoId: 'ghost', complexityScore: 1, resumeReadinessScore: 1 },
+      ] as unknown as import('../database/entities/repo-analysis.entity').RepoAnalysis[];
+      expect(service.rank(analyses, [])).toHaveLength(0);
+    });
+  });
 });

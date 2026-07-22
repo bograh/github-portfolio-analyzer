@@ -15,6 +15,14 @@ import { LlmService } from './llm.service';
 import { AuthService } from '../auth/auth.service';
 import type { RepoContext } from './dto/analysis.dto';
 import { PASS2_QUEUE, type Pass2JobData } from './pass2.constants';
+import type { RankedRepo } from '../scoring/dto/score.dto';
+
+export type ResultsSort =
+  | 'compositeScore'
+  | 'complexityScore'
+  | 'resumeReadinessScore'
+  | 'name';
+export type ResultsFilter = 'all' | 'top10';
 
 @Injectable()
 export class AnalysisService {
@@ -211,6 +219,76 @@ export class AnalysisService {
     analysis.rawAiResponse = result.raw;
 
     return this.analysisRepo.save(analysis);
+  }
+
+  /**
+   * Combine pass 1 + pass 2 into a composite ranking, persist the composite
+   * scores, and return the top 10 separated from the rest. Supports display
+   * sorting and an optional top-10-only filter.
+   */
+  async getResults(
+    jobId: string,
+    sort: ResultsSort = 'compositeScore',
+    filter: ResultsFilter = 'all',
+  ): Promise<{
+    top10: RankedRepo[];
+    remaining: RankedRepo[];
+    job: AnalysisJob;
+  }> {
+    const job = await this.jobRepo.findOne({ where: { id: jobId } });
+    if (!job) {
+      throw new NotFoundException('Analysis job not found');
+    }
+
+    const analyses = await this.analysisRepo.find({
+      where: { jobId },
+      relations: { repo: true },
+    });
+    const repos = analyses.map((a) => a.repo);
+
+    const ranked = this.scoringService.rank(analyses, repos);
+
+    // Persist composite scores for durable ranking (used by export in Phase 6).
+    await Promise.all(
+      ranked.map((r) =>
+        this.analysisRepo.update(r.analysis.id, {
+          compositeScore: r.compositeScore,
+        }),
+      ),
+    );
+
+    const sorted = this.sortRanked(ranked, sort);
+    const top10 = sorted.filter((r) => r.rank <= 10);
+    const remaining = filter === 'top10' ? [] : sorted.filter((r) => r.rank > 10);
+
+    return { top10, remaining, job };
+  }
+
+  private sortRanked(ranked: RankedRepo[], sort: ResultsSort): RankedRepo[] {
+    const copy = [...ranked];
+    switch (sort) {
+      case 'name':
+        copy.sort((a, b) => a.repo.name.localeCompare(b.repo.name));
+        break;
+      case 'complexityScore':
+        copy.sort(
+          (a, b) =>
+            b.aiBreakdown.complexityScore - a.aiBreakdown.complexityScore,
+        );
+        break;
+      case 'resumeReadinessScore':
+        copy.sort(
+          (a, b) =>
+            b.aiBreakdown.resumeReadinessScore -
+            a.aiBreakdown.resumeReadinessScore,
+        );
+        break;
+      case 'compositeScore':
+      default:
+        copy.sort((a, b) => b.compositeScore - a.compositeScore);
+        break;
+    }
+    return copy;
   }
 
   async getJob(jobId: string): Promise<{

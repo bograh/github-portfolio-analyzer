@@ -223,7 +223,7 @@
 
 **Tasks:**
 
-#### Task 5.1: ScoringService — composite ranking
+#### Task 5.1: ScoringService — composite ranking — ✅ Done
 
 **Files:**
 - Modify: `backend/src/scoring/scoring.service.ts`
@@ -232,7 +232,7 @@
 - Consumes: `RepoAnalysis` entities (pass 2 output) and `Repo` entities (pass 1 scores)
 - Produces: `ScoringService.rank(analyses: RepoAnalysis[], repos: Repo[]) → RankedRepo[]` where `RankedRepo` has `{ repo, analysis, rank, heuristicsBreakdown, aiBreakdown, compositeScore }`. Composite score = weighted blend of pass 1 heuristic (30%) and pass 2 AI scores (70%).
 
-#### Task 5.2: Results endpoint
+#### Task 5.2: Results endpoint — ✅ Done
 
 **Files:**
 - Modify: `backend/src/analysis/analysis.controller.ts`
@@ -241,7 +241,7 @@
 **Interfaces:**
 - Produces: `GET /analysis/:jobId/results?sort=compositeScore&filter=all` → `{ top10: RankedRepo[], remaining: RankedRepo[], job: AnalysisJob }`. Returns full ranked list with top 10 separated out. Supports sort by: `compositeScore`, `complexityScore`, `resumeReadinessScore`, `name`. Filter by: `all`, `top10`.
 
-#### Task 5.3: Frontend — results grid page
+#### Task 5.3: Frontend — results grid page — ✅ Done
 
 **Files:**
 - Modify: `frontend/src/app/results/[jobId]/page.tsx`
