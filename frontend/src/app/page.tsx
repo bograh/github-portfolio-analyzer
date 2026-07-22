@@ -79,6 +79,7 @@ export default function DashboardPage() {
           <RepositoriesPanel
             onAnalysisStarted={handleAnalysisStarted}
             selectedJobId={selectedJobId}
+            user={user}
           />
         )}
         {activePanel === 'analysis' && (

@@ -1,18 +1,20 @@
 'use client';
 
 import { useEffect, useState, useCallback } from 'react';
-import { listRepos, startAnalysis, type Repo } from '@/lib/api';
+import { listRepos, startAnalysis, type Repo, type User } from '@/lib/api';
 import { useToast } from './toast';
 import { PanelShell } from './panel-shell';
 import { StatTile } from './stat-tile';
 import { RepoCard } from './repo-card';
+import { RepoIcon, StarFilledIcon, CodeIcon, ClockIcon, CalendarIcon } from './icons';
 
 export interface RepositoriesPanelProps {
   onAnalysisStarted: (jobId: string) => void;
   selectedJobId: string | null;
+  user: User;
 }
 
-export function RepositoriesPanel({ onAnalysisStarted, selectedJobId }: RepositoriesPanelProps) {
+export function RepositoriesPanel({ onAnalysisStarted, selectedJobId, user }: RepositoriesPanelProps) {
   const { notify } = useToast();
   const [repos, setRepos] = useState<Repo[]>([]);
   const [loading, setLoading] = useState(true);
@@ -65,10 +67,22 @@ export function RepositoriesPanel({ onAnalysisStarted, selectedJobId }: Reposito
     }
   }
 
+  const today = new Date().toLocaleDateString('en-US', {
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+  });
+
   return (
     <PanelShell
-      title="Repositories"
+      title={`Hello, ${user.username}`}
       subtitle={`${repos.length} repos found`}
+      headerRight={
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-surface px-3 py-1.5 text-xs text-muted shadow-sm dark:border dark:border-border dark:shadow-none">
+          <CalendarIcon className="h-3.5 w-3.5" />
+          {today}
+        </span>
+      }
       loading={loading}
       error={error}
       empty={repos.length === 0}
@@ -76,10 +90,10 @@ export function RepositoriesPanel({ onAnalysisStarted, selectedJobId }: Reposito
       onRetry={fetchRepos}
     >
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatTile icon="R" label="Total repos" value={repos.length} />
-        <StatTile icon="&#9733;" label="Total stars" value={totalStars} />
-        <StatTile icon="L" label="Top language" value={topLang} />
-        <StatTile icon="7d" label="Recent pushes" value={recentCount} />
+        <StatTile icon={<RepoIcon />} label="Total repos" value={repos.length} />
+        <StatTile icon={<StarFilledIcon />} label="Total stars" value={totalStars} />
+        <StatTile icon={<CodeIcon />} label="Top language" value={topLang} />
+        <StatTile icon={<ClockIcon />} label="Recent pushes" value={recentCount} />
       </div>
 
       <div className="mb-6 flex flex-wrap items-end gap-3">
@@ -89,7 +103,7 @@ export function RepositoriesPanel({ onAnalysisStarted, selectedJobId }: Reposito
             type="date"
             value={since}
             onChange={(e) => setSince(e.target.value)}
-            className="w-full max-w-xs rounded-lg border border-border bg-surface px-3 py-2 text-sm text-fg focus:border-accent focus:outline-none"
+            className="w-full max-w-xs rounded-xl border border-border bg-surface px-3 py-2 text-sm text-fg focus:border-accent focus:outline-none"
           />
         </div>
         <button
@@ -101,7 +115,7 @@ export function RepositoriesPanel({ onAnalysisStarted, selectedJobId }: Reposito
         <button
           onClick={handleAnalyze}
           disabled={analyzing || repos.length === 0}
-          className="rounded-lg bg-accent px-5 py-2 text-sm font-medium text-white transition-colors hover:brightness-110 disabled:opacity-50"
+          className="rounded-full bg-accent px-5 py-2 text-sm font-medium text-white transition-colors hover:brightness-110 disabled:opacity-50"
         >
           {analyzing ? 'Starting...' : 'Analyze repos'}
         </button>
