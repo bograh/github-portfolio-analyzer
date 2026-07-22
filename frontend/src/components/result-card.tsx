@@ -28,7 +28,7 @@ export function ResultCard({ item, pinned, onPin }: ResultCardProps) {
               href={`https://github.com/${item.repo.fullName}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="truncate font-medium hover:text-accent transition-colors"
+              className="truncate font-medium text-fg hover:text-accent transition-colors"
             >
               {item.repo.name}
             </a>

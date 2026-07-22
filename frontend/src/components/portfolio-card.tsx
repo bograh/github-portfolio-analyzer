@@ -26,7 +26,7 @@ export function PortfolioCard({ item, onRemove }: PortfolioCardProps) {
             href={`https://github.com/${item.repo.fullName}`}
             target="_blank"
             rel="noopener noreferrer"
-            className="font-medium hover:text-accent transition-colors"
+            className="font-medium truncate hover:text-accent transition-colors"
           >
             {item.repo.name}
           </a>
