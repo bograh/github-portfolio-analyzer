@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import * as crypto from 'crypto';
@@ -55,7 +55,7 @@ export class AuthService {
     const data = (await response.json()) as GitHubOAuthTokenResponse;
 
     if (data.error) {
-      throw new Error(`GitHub OAuth error: ${data.error}`);
+      throw new UnauthorizedException(`GitHub OAuth error: ${data.error}`);
     }
 
     return {

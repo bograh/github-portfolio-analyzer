@@ -1,5 +1,13 @@
-import { Controller, Get, Req, Res, Query, UseGuards } from '@nestjs/common';
-import type { Request, Response } from 'express';
+import {
+  Controller,
+  Get,
+  Req,
+  Res,
+  Query,
+  UseGuards,
+  NotFoundException,
+} from '@nestjs/common';
+import type { Response } from 'express';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { AuthService } from './auth.service';
@@ -8,20 +16,12 @@ import { AuthCallbackQueryDto } from './dto/auth-callback-query.dto';
 import { UserDto } from './dto/user.dto';
 import { User } from '../database/entities/user.entity';
 import { GithubConnection } from '../database/entities/github-connection.entity';
+import type { AuthenticatedRequest } from './types';
 
 interface GitHubUserResponse {
   id: number;
   login: string;
   avatar_url: string;
-}
-
-interface JwtPayload {
-  sub: string;
-  username: string;
-}
-
-interface AuthenticatedRequest extends Request {
-  user: JwtPayload;
 }
 
 @Controller('auth')
@@ -114,7 +114,7 @@ export class AuthController {
       where: { id: payload.sub },
     });
     if (!user) {
-      throw new Error('User not found');
+      throw new NotFoundException('User not found');
     }
     return {
       id: user.id,

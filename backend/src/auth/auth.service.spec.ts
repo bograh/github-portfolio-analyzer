@@ -1,4 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { UnauthorizedException } from '@nestjs/common';
 import { AuthService } from './auth.service';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
@@ -100,7 +101,7 @@ describe('AuthService', () => {
       ) as jest.Mock;
 
       await expect(service.exchangeCodeForToken('bad-code')).rejects.toThrow(
-        'GitHub OAuth error',
+        UnauthorizedException,
       );
     });
   });

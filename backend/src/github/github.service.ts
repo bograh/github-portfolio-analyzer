@@ -1,25 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { Octokit } from 'octokit';
 import { Repo } from '../database/entities/repo.entity';
 import { User } from '../database/entities/user.entity';
 
 interface ListReposOptions {
   page: number;
   perPage: number;
-}
-
-interface GitHubRepoResponse {
-  id: number;
-  name: string;
-  full_name: string;
-  description: string | null;
-  language: string | null;
-  size: number;
-  stargazers_count: number;
-  fork: boolean;
-  archived: boolean;
-  pushed_at: string | null;
 }
 
 @Injectable()
@@ -35,20 +23,16 @@ export class GithubService {
   ): Promise<{ repos: Partial<Repo>[]; hasMore: boolean }> {
     const { page, perPage } = options;
     const perPageActual = Math.min(perPage, 100);
-    const url = `https://api.github.com/user/repos?per_page=${perPageActual}&page=${page}&sort=pushed&direction=desc`;
+    const octokit = new Octokit({ auth: accessToken });
 
-    const response = await fetch(url, {
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        Accept: 'application/vnd.github.v3+json',
-      },
+    const response = await octokit.request('GET /user/repos', {
+      per_page: perPageActual,
+      page,
+      sort: 'pushed',
+      direction: 'desc',
     });
 
-    if (!response.ok) {
-      throw new Error(`GitHub API error: ${response.status}`);
-    }
-
-    const repos = (await response.json()) as GitHubRepoResponse[];
+    const repos = response.data;
     const hasMore = repos.length === perPageActual;
 
     return {

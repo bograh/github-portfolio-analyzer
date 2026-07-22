@@ -1,12 +1,18 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { Octokit } from 'octokit';
 import { GithubService } from './github.service';
 import { Repo } from '../database/entities/repo.entity';
 import { User } from '../database/entities/user.entity';
 
+jest.mock('octokit', () => ({
+  Octokit: jest.fn(),
+}));
+
 describe('GithubService', () => {
   let service: GithubService;
+  let mockRequest: jest.Mock;
 
   const mockRepo: Partial<Record<keyof Repository<Repo>, jest.Mock>> = {
     findOne: jest.fn(),
@@ -15,6 +21,12 @@ describe('GithubService', () => {
   };
 
   beforeEach(async () => {
+    mockRequest = jest.fn();
+
+    (Octokit as jest.Mock).mockImplementation(() => ({
+      request: mockRequest,
+    }));
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         GithubService,
@@ -38,7 +50,7 @@ describe('GithubService', () => {
         {
           id: 1,
           name: 'test-repo',
-          full_name: 'user/test-repo' as const,
+          full_name: 'user/test-repo',
           description: 'A test repo',
           language: 'TypeScript',
           size: 100,
@@ -50,13 +62,10 @@ describe('GithubService', () => {
         },
       ];
 
-      global.fetch = jest.fn(() =>
-        Promise.resolve({
-          ok: true,
-          headers: new Headers(),
-          json: () => Promise.resolve(mockRepos),
-        } as Response),
-      ) as jest.Mock;
+      mockRequest.mockResolvedValue({
+        data: mockRepos,
+        headers: {},
+      });
 
       const result = await service.listRepos('mock-token', {
         page: 1,
@@ -70,6 +79,12 @@ describe('GithubService', () => {
         name: 'test-repo',
         fullName: 'user/test-repo',
       });
+      expect(mockRequest).toHaveBeenCalledWith('GET /user/repos', {
+        per_page: 30,
+        page: 1,
+        sort: 'pushed',
+        direction: 'desc',
+      });
     });
   });
 
@@ -79,7 +94,7 @@ describe('GithubService', () => {
         {
           id: 1,
           name: 'test-repo',
-          full_name: 'user/test-repo' as const,
+          full_name: 'user/test-repo',
           description: 'A test repo',
           language: 'TypeScript',
           size: 100,
@@ -91,13 +106,10 @@ describe('GithubService', () => {
         },
       ];
 
-      global.fetch = jest.fn(() =>
-        Promise.resolve({
-          ok: true,
-          headers: new Headers(),
-          json: () => Promise.resolve(mockGitHubRepos),
-        } as Response),
-      ) as jest.Mock;
+      mockRequest.mockResolvedValue({
+        data: mockGitHubRepos,
+        headers: {},
+      });
 
       const user: User = {
         id: 'user-1',
