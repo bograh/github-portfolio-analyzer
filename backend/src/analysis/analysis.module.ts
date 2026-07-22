@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { BullModule } from '@nestjs/bullmq';
+import { PASS2_QUEUE } from './pass2.constants';
 import { AnalysisService } from './analysis.service';
 import { AnalysisController } from './analysis.controller';
 import { LlmService } from './llm.service';
@@ -21,6 +23,7 @@ import { AuthModule } from '../auth/auth.module';
       User,
       GithubConnection,
     ]),
+    BullModule.registerQueue({ name: PASS2_QUEUE }),
     GithubModule,
     ScoringModule,
     AuthModule,

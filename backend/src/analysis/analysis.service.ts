@@ -1,15 +1,20 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { InjectQueue } from '@nestjs/bullmq';
+import { Queue } from 'bullmq';
 import { Repository } from 'typeorm';
 import { AnalysisJob } from '../database/entities/analysis-job.entity';
 import { Repo } from '../database/entities/repo.entity';
 import { RepoAnalysis } from '../database/entities/repo-analysis.entity';
+import { GithubConnection } from '../database/entities/github-connection.entity';
 import { User } from '../database/entities/user.entity';
 import { GithubService } from '../github/github.service';
 import { ScoringService } from '../scoring/scoring.service';
 import { HeuristicScore } from '../scoring/dto/score.dto';
 import { LlmService } from './llm.service';
+import { AuthService } from '../auth/auth.service';
 import type { RepoContext } from './dto/analysis.dto';
+import { PASS2_QUEUE, type Pass2JobData } from './pass2.constants';
 
 @Injectable()
 export class AnalysisService {
@@ -20,9 +25,14 @@ export class AnalysisService {
     private readonly repoRepo: Repository<Repo>,
     @InjectRepository(RepoAnalysis)
     private readonly analysisRepo: Repository<RepoAnalysis>,
+    @InjectRepository(GithubConnection)
+    private readonly connectionRepo: Repository<GithubConnection>,
+    @InjectQueue(PASS2_QUEUE)
+    private readonly pass2Queue: Queue<Pass2JobData>,
     private readonly githubService: GithubService,
     private readonly scoringService: ScoringService,
     private readonly llmService: LlmService,
+    private readonly authService: AuthService,
   ) {}
 
   async startAnalysis(
@@ -70,6 +80,83 @@ export class AnalysisService {
       job.error = error instanceof Error ? error.message : String(error);
       await this.jobRepo.save(job);
       throw error;
+    }
+  }
+
+  /**
+   * Enqueue one pass 2 job per candidate repo and flip the job to
+   * `pass2_started`. Progress is tracked via completedCount/failedCount as
+   * workers finish.
+   */
+  async runPass2(jobId: string): Promise<{ jobId: string; queued: number }> {
+    const job = await this.jobRepo.findOne({ where: { id: jobId } });
+    if (!job) {
+      throw new NotFoundException('Analysis job not found');
+    }
+    const candidates = job.candidateRepoIds ?? [];
+
+    job.status = 'pass2_started';
+    job.completedCount = 0;
+    job.failedCount = 0;
+    await this.jobRepo.save(job);
+
+    await this.pass2Queue.addBulk(
+      candidates.map((repoId) => ({
+        name: 'analyze-candidate',
+        data: { jobId, repoId },
+        opts: {
+          attempts: 3,
+          backoff: { type: 'fixed', delay: 30_000 },
+          removeOnComplete: true,
+          removeOnFail: false,
+        },
+      })),
+    );
+
+    return { jobId, queued: candidates.length };
+  }
+
+  /**
+   * Resolve the decrypted GitHub token for the user who owns a job, then run
+   * pass 2 for one candidate. Called by the BullMQ worker.
+   */
+  async processPass2Job(jobId: string, repoId: string): Promise<RepoAnalysis> {
+    const job = await this.jobRepo.findOne({ where: { id: jobId } });
+    if (!job) {
+      throw new NotFoundException('Analysis job not found');
+    }
+    const connection = await this.connectionRepo.findOne({
+      where: { userId: job.userId },
+    });
+    if (!connection) {
+      throw new NotFoundException('No GitHub connection found');
+    }
+    const accessToken = this.authService.decryptToken(
+      connection.encryptedAccessToken,
+    );
+    return this.analyzeCandidate(jobId, repoId, accessToken);
+  }
+
+  /**
+   * Atomically record a finished candidate (success or permanent failure) and
+   * flip the job to `pass2_complete` once every candidate has settled.
+   */
+  async recordCandidateResult(jobId: string, success: boolean): Promise<void> {
+    await this.jobRepo.increment(
+      { id: jobId },
+      success ? 'completedCount' : 'failedCount',
+      1,
+    );
+
+    const job = await this.jobRepo.findOne({ where: { id: jobId } });
+    if (!job) return;
+
+    if (
+      job.status === 'pass2_started' &&
+      job.completedCount + job.failedCount >= job.candidateCount
+    ) {
+      job.status = 'pass2_complete';
+      await this.jobRepo.save(job);
     }
   }
 
@@ -131,6 +218,8 @@ export class AnalysisService {
     status: string;
     candidateCount: number;
     totalRepos: number;
+    completedCount: number;
+    failedCount: number;
     createdAt: Date;
   } | null> {
     const job = await this.jobRepo.findOne({ where: { id: jobId } });
@@ -140,6 +229,8 @@ export class AnalysisService {
       status: job.status,
       candidateCount: job.candidateCount,
       totalRepos: job.totalRepos,
+      completedCount: job.completedCount,
+      failedCount: job.failedCount,
       createdAt: job.createdAt,
     };
   }

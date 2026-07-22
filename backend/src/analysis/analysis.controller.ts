@@ -50,6 +50,12 @@ export class AnalysisController {
     return this.analysisService.startAnalysis(user, accessToken);
   }
 
+  @Post(':jobId/run-pass-2')
+  @UseGuards(AuthGuard)
+  async runPass2(@Param('jobId') jobId: string) {
+    return this.analysisService.runPass2(jobId);
+  }
+
   @Get(':jobId')
   @UseGuards(AuthGuard)
   async getJob(@Param('jobId') jobId: string) {

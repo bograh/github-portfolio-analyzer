@@ -70,6 +70,8 @@ export interface AnalysisJob {
   status: AnalysisStatus;
   candidateCount: number;
   totalRepos: number;
+  completedCount: number;
+  failedCount: number;
   createdAt: string;
 }
 
@@ -82,4 +84,10 @@ export async function startAnalysis(): Promise<{
 
 export async function getJob(jobId: string): Promise<AnalysisJob> {
   return apiFetch<AnalysisJob>(`/analysis/${jobId}`);
+}
+
+export async function runPass2(
+  jobId: string,
+): Promise<{ jobId: string; queued: number }> {
+  return apiFetch(`/analysis/${jobId}/run-pass-2`, { method: 'POST' });
 }

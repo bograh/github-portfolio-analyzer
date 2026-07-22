@@ -187,7 +187,7 @@
 
 **Tasks:**
 
-#### Task 4.1: JobsModule — queue + worker setup
+#### Task 4.1: JobsModule — queue + worker setup — ✅ Done
 
 **Files:**
 - Create: `backend/src/jobs/jobs.module.ts` (replace stub)
@@ -196,7 +196,7 @@
 **Interfaces:**
 - Produces: `AnalysisQueue` (BullMQ queue named `analysis-pass-2`) with 3 concurrent workers, retry 3× with 30s backoff. `AnalysisProcessor.process(job)` calls `AnalysisService.analyzeCandidate()`.
 
-#### Task 4.2: AnalysisJob status + progress endpoint
+#### Task 4.2: AnalysisJob status + progress endpoint — ✅ Done
 
 **Files:**
 - Modify: `backend/src/database/entities/analysis-job.entity.ts` (add `completedCount`, `failedCount`)
@@ -206,7 +206,7 @@
 - Consumes: Candidate list from pass 1 (stored on AnalysisJob), `AnalysisQueue` from Task 4.1
 - Produces: `POST /analysis/:jobId/run-pass-2` → enqueues one job per candidate, updates AnalysisJob status to `pass2_started`. `GET /analysis/:jobId` extended with `completedCount`, `failedCount`, `status`. Job completion handler updates `completedCount`/`failedCount`; when all done, sets status to `pass2_complete`.
 
-#### Task 4.3: Frontend — pass 2 progress
+#### Task 4.3: Frontend — pass 2 progress — ✅ Done
 
 **Files:**
 - Modify: `frontend/src/app/analysis/[jobId]/page.tsx`

@@ -4,14 +4,18 @@ jest.mock('octokit', () => ({
 
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
+import { getQueueToken } from '@nestjs/bullmq';
 import { Repository } from 'typeorm';
 import { AnalysisService } from './analysis.service';
 import { AnalysisJob } from '../database/entities/analysis-job.entity';
 import { Repo } from '../database/entities/repo.entity';
 import { RepoAnalysis } from '../database/entities/repo-analysis.entity';
+import { GithubConnection } from '../database/entities/github-connection.entity';
 import { GithubService } from '../github/github.service';
 import { ScoringService } from '../scoring/scoring.service';
 import { LlmService } from './llm.service';
+import { AuthService } from '../auth/auth.service';
+import { PASS2_QUEUE } from './pass2.constants';
 
 describe('AnalysisService', () => {
   let service: AnalysisService;
@@ -20,9 +24,14 @@ describe('AnalysisService', () => {
   let mockRepoAnalysisRepo: Partial<
     Record<keyof Repository<RepoAnalysis>, jest.Mock>
   >;
+  let mockConnectionRepo: Partial<
+    Record<keyof Repository<GithubConnection>, jest.Mock>
+  >;
+  let mockQueue: { addBulk: jest.Mock };
   let mockGithubService: Partial<Record<keyof GithubService, jest.Mock>>;
   let mockScoringService: Partial<Record<keyof ScoringService, jest.Mock>>;
   let mockLlmService: Partial<Record<keyof LlmService, jest.Mock>>;
+  let mockAuthService: Partial<Record<keyof AuthService, jest.Mock>>;
   let lastSavedJob: Partial<AnalysisJob>;
 
   beforeEach(async () => {
@@ -32,6 +41,7 @@ describe('AnalysisService', () => {
       create: jest.fn(),
       save: jest.fn(),
       findOne: jest.fn(),
+      increment: jest.fn(),
     };
 
     mockRepoRepo = {
@@ -43,6 +53,18 @@ describe('AnalysisService', () => {
       findOne: jest.fn(),
       create: jest.fn(),
       save: jest.fn(),
+    };
+
+    mockConnectionRepo = {
+      findOne: jest.fn(),
+    };
+
+    mockQueue = {
+      addBulk: jest.fn().mockResolvedValue([]),
+    };
+
+    mockAuthService = {
+      decryptToken: jest.fn(),
     };
 
     mockGithubService = {
@@ -74,6 +96,14 @@ describe('AnalysisService', () => {
           useValue: mockRepoAnalysisRepo,
         },
         {
+          provide: getRepositoryToken(GithubConnection),
+          useValue: mockConnectionRepo,
+        },
+        {
+          provide: getQueueToken(PASS2_QUEUE),
+          useValue: mockQueue,
+        },
+        {
           provide: GithubService,
           useValue: mockGithubService,
         },
@@ -84,6 +114,10 @@ describe('AnalysisService', () => {
         {
           provide: LlmService,
           useValue: mockLlmService,
+        },
+        {
+          provide: AuthService,
+          useValue: mockAuthService,
         },
       ],
     }).compile();
@@ -306,6 +340,82 @@ describe('AnalysisService', () => {
     });
   });
 
+  describe('runPass2', () => {
+    it('enqueues one job per candidate and flips status to pass2_started', async () => {
+      const job: Partial<AnalysisJob> = {
+        id: 'job-1',
+        status: 'pass1_complete',
+        candidateRepoIds: ['repo-1', 'repo-2'],
+        candidateCount: 2,
+        completedCount: 0,
+        failedCount: 0,
+      };
+      mockJobRepo.findOne!.mockResolvedValue(job);
+      mockJobRepo.save!.mockImplementation((j: Partial<AnalysisJob>) => {
+        Object.assign(lastSavedJob, j);
+        return Promise.resolve(j);
+      });
+
+      const result = await service.runPass2('job-1');
+
+      expect(lastSavedJob.status).toBe('pass2_started');
+      expect(mockQueue.addBulk).toHaveBeenCalledTimes(1);
+      const enqueued = mockQueue.addBulk.mock.calls[0][0] as unknown[];
+      expect(enqueued).toHaveLength(2);
+      expect(result).toEqual({ jobId: 'job-1', queued: 2 });
+    });
+  });
+
+  describe('recordCandidateResult', () => {
+    it('increments completedCount and completes the job when all settle', async () => {
+      mockJobRepo.increment!.mockResolvedValue(undefined);
+      mockJobRepo.findOne!.mockResolvedValue({
+        id: 'job-1',
+        status: 'pass2_started',
+        candidateCount: 2,
+        completedCount: 2,
+        failedCount: 0,
+      });
+      mockJobRepo.save!.mockImplementation((j: Partial<AnalysisJob>) => {
+        Object.assign(lastSavedJob, j);
+        return Promise.resolve(j);
+      });
+
+      await service.recordCandidateResult('job-1', true);
+
+      expect(mockJobRepo.increment).toHaveBeenCalledWith(
+        { id: 'job-1' },
+        'completedCount',
+        1,
+      );
+      expect(lastSavedJob.status).toBe('pass2_complete');
+    });
+
+    it('does not complete the job while candidates remain', async () => {
+      mockJobRepo.increment!.mockResolvedValue(undefined);
+      mockJobRepo.findOne!.mockResolvedValue({
+        id: 'job-1',
+        status: 'pass2_started',
+        candidateCount: 3,
+        completedCount: 1,
+        failedCount: 1,
+      });
+      mockJobRepo.save!.mockImplementation((j: Partial<AnalysisJob>) => {
+        Object.assign(lastSavedJob, j);
+        return Promise.resolve(j);
+      });
+
+      await service.recordCandidateResult('job-1', false);
+
+      expect(mockJobRepo.increment).toHaveBeenCalledWith(
+        { id: 'job-1' },
+        'failedCount',
+        1,
+      );
+      expect(lastSavedJob.status).toBeUndefined();
+    });
+  });
+
   describe('getJob', () => {
     it('should return job details', async () => {
       const mockJob: Partial<AnalysisJob> = {
@@ -315,6 +425,8 @@ describe('AnalysisService', () => {
         candidateRepoIds: ['repo-1', 'repo-2'],
         candidateCount: 2,
         totalRepos: 10,
+        completedCount: 0,
+        failedCount: 0,
         error: null,
         createdAt: new Date('2025-01-01'),
         updatedAt: new Date('2025-01-02'),
@@ -329,6 +441,8 @@ describe('AnalysisService', () => {
         status: 'pass1_complete',
         candidateCount: 2,
         totalRepos: 10,
+        completedCount: 0,
+        failedCount: 0,
         createdAt: mockJob.createdAt,
       });
     });

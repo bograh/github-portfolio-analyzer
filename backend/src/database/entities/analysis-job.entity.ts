@@ -41,6 +41,12 @@ export class AnalysisJob {
   @Column({ type: 'int', default: 0 })
   totalRepos!: number;
 
+  @Column({ type: 'int', default: 0 })
+  completedCount!: number;
+
+  @Column({ type: 'int', default: 0 })
+  failedCount!: number;
+
   @Column({ type: 'text', nullable: true })
   error!: string | null;
 
