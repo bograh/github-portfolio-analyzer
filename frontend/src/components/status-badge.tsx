@@ -1,8 +1,8 @@
 const STATUS_COLORS: Record<string, string> = {
-  queued: 'bg-slate-500',
-  pass1_started: 'bg-sky-500',
-  pass1_complete: 'bg-sky-500',
-  pass2_started: 'bg-amber-500',
+  queued: 'bg-muted',
+  pass1_started: 'bg-info',
+  pass1_complete: 'bg-info',
+  pass2_started: 'bg-warning',
   pass2_complete: 'bg-success',
   failed: 'bg-danger',
   cancelled: 'bg-muted',

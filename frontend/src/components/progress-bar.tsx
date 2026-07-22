@@ -2,6 +2,7 @@ const COLORS = {
   success: 'bg-success',
   warning: 'bg-warning',
   danger: 'bg-danger',
+  info: 'bg-info',
 } as const;
 
 export interface ProgressBarProps {
