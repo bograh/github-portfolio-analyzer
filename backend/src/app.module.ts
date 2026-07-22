@@ -16,9 +16,11 @@ import { JobsModule } from './jobs/jobs.module';
     TypeOrmModule.forRootAsync({
       useFactory: (config: ConfigService) => ({
         type: 'postgres',
-        url: config.get<string>('DATABASE_URL'),
+        url: config.getOrThrow<string>('DATABASE_URL'),
         autoLoadEntities: true,
         synchronize: false, // use migrations
+        migrations: [__dirname + '/database/migrations/*.{ts,js}'],
+        migrationsRun: true,
       }),
       inject: [ConfigService],
     }),
