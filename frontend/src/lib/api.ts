@@ -1,0 +1,58 @@
+const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+
+async function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_URL}${path}`, {
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    ...options,
+  });
+
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    throw new Error(`API error ${res.status}: ${text}`);
+  }
+
+  return res.json();
+}
+
+interface User {
+  id: string;
+  githubId: number;
+  username: string;
+  avatarUrl: string;
+}
+
+interface Repo {
+  githubId: number;
+  name: string;
+  fullName: string;
+  description: string | null;
+  language: string | null;
+  size: number;
+  stargazersCount: number;
+  fork: boolean;
+  archived: boolean;
+  pushedAt: string | null;
+}
+
+interface ListReposResponse {
+  repos: Repo[];
+  hasMore: boolean;
+}
+
+export async function checkAuth(): Promise<User | null> {
+  try {
+    return await apiFetch<User>('/auth/me');
+  } catch {
+    return null;
+  }
+}
+
+export async function listRepos(
+  page = 1,
+  perPage = 30,
+): Promise<ListReposResponse> {
+  return apiFetch<ListReposResponse>(
+    `/github/repos?page=${page}&perPage=${perPage}`,
+  );
+}

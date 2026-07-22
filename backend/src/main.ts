@@ -1,9 +1,14 @@
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
+import cookieParser from 'cookie-parser';
 
-async function bootstrap() {
+async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule);
-  app.enableCors(); // allow the Next.js frontend to call the API
-  await app.listen(process.env.PORT ?? 3001);
+  app.enableCors({
+    origin: process.env['FRONTEND_URL'] ?? 'http://localhost:3000',
+    credentials: true,
+  });
+  app.use(cookieParser());
+  await app.listen(process.env['PORT'] ?? 3001);
 }
-bootstrap();
+void bootstrap();

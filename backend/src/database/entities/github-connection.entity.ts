@@ -1,9 +1,31 @@
-import { Entity, PrimaryGeneratedColumn } from 'typeorm';
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  CreateDateColumn,
+  ManyToOne,
+  JoinColumn,
+} from 'typeorm';
+import { User } from './user.entity';
 
 @Entity('github_connections')
 export class GithubConnection {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
 
-  // TODO: user relation, encrypted access token, scopes, installed-at
+  @Column({ type: 'text' })
+  encryptedAccessToken!: string;
+
+  @Column({ type: 'simple-array', nullable: true })
+  scopes!: string[];
+
+  @CreateDateColumn()
+  installedAt!: Date;
+
+  @ManyToOne(() => User, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'userId' })
+  user!: User;
+
+  @Column()
+  userId!: string;
 }

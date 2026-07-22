@@ -1,9 +1,59 @@
-import { Entity, PrimaryGeneratedColumn } from 'typeorm';
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  CreateDateColumn,
+  UpdateDateColumn,
+  ManyToOne,
+  JoinColumn,
+} from 'typeorm';
+import { User } from './user.entity';
 
 @Entity('repos')
 export class Repo {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
 
-  // TODO: owner relation, cached GitHub metadata (name, language, size, pushed-at, fork/archived flags, README signal)
+  @Column({ type: 'int', unique: true })
+  githubId!: number;
+
+  @Column()
+  name!: string;
+
+  @Column()
+  fullName!: string;
+
+  @Column({ type: 'text', nullable: true })
+  description!: string;
+
+  @Column({ nullable: true })
+  language!: string;
+
+  @Column({ type: 'int' })
+  size!: number;
+
+  @Column({ type: 'int', default: 0 })
+  stargazersCount!: number;
+
+  @Column({ default: false })
+  fork!: boolean;
+
+  @Column({ default: false })
+  archived!: boolean;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  pushedAt!: Date;
+
+  @CreateDateColumn()
+  createdAt!: Date;
+
+  @UpdateDateColumn()
+  updatedAt!: Date;
+
+  @ManyToOne(() => User, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'ownerId' })
+  owner!: User;
+
+  @Column()
+  ownerId!: string;
 }
