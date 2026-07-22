@@ -61,6 +61,9 @@ export class RepoAnalysis {
   @Column({ type: 'simple-json', nullable: true })
   rawAiResponse!: unknown;
 
+  @Column({ type: 'boolean', default: false })
+  pinned!: boolean;
+
   @CreateDateColumn()
   createdAt!: Date;
 }

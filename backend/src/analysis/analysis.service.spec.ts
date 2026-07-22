@@ -51,8 +51,11 @@ describe('AnalysisService', () => {
 
     mockRepoAnalysisRepo = {
       findOne: jest.fn(),
+      find: jest.fn(),
       create: jest.fn(),
       save: jest.fn(),
+      count: jest.fn(),
+      update: jest.fn(),
     };
 
     mockConnectionRepo = {
@@ -314,11 +317,7 @@ describe('AnalysisService', () => {
         (v: Partial<RepoAnalysis>) => Promise.resolve({ id: 'ra-1', ...v }),
       );
 
-      const result = await service.analyzeCandidate(
-        'job-1',
-        'repo-1',
-        'token',
-      );
+      const result = await service.analyzeCandidate('job-1', 'repo-1', 'token');
 
       expect(mockGithubService.fetchRepoContents).toHaveBeenCalledWith(
         'token',
@@ -360,7 +359,8 @@ describe('AnalysisService', () => {
 
       expect(lastSavedJob.status).toBe('pass2_started');
       expect(mockQueue.addBulk).toHaveBeenCalledTimes(1);
-      const enqueued = mockQueue.addBulk.mock.calls[0][0] as unknown[];
+      const firstCall = mockQueue.addBulk.mock.calls[0] as unknown[];
+      const enqueued = firstCall[0] as unknown[];
       expect(enqueued).toHaveLength(2);
       expect(result).toEqual({ jobId: 'job-1', queued: 2 });
     });
@@ -413,6 +413,96 @@ describe('AnalysisService', () => {
         1,
       );
       expect(lastSavedJob.status).toBeUndefined();
+    });
+  });
+
+  describe('togglePin', () => {
+    it('pins an unpinned analysis when under the cap', async () => {
+      mockRepoAnalysisRepo.findOne!.mockResolvedValue({
+        id: 'ra-1',
+        jobId: 'job-1',
+        pinned: false,
+      });
+      mockRepoAnalysisRepo.count!.mockResolvedValue(2);
+      mockRepoAnalysisRepo.save!.mockImplementation(
+        (a: Partial<RepoAnalysis>) => Promise.resolve(a),
+      );
+
+      const result = await service.togglePin('job-1', 'ra-1');
+      expect(result.pinned).toBe(true);
+    });
+
+    it('rejects pinning beyond the max', async () => {
+      mockRepoAnalysisRepo.findOne!.mockResolvedValue({
+        id: 'ra-1',
+        jobId: 'job-1',
+        pinned: false,
+      });
+      mockRepoAnalysisRepo.count!.mockResolvedValue(6);
+
+      await expect(service.togglePin('job-1', 'ra-1')).rejects.toThrow(
+        'Cannot pin more than 6',
+      );
+    });
+
+    it('always allows unpinning', async () => {
+      mockRepoAnalysisRepo.findOne!.mockResolvedValue({
+        id: 'ra-1',
+        jobId: 'job-1',
+        pinned: true,
+      });
+      mockRepoAnalysisRepo.save!.mockImplementation(
+        (a: Partial<RepoAnalysis>) => Promise.resolve(a),
+      );
+
+      const result = await service.togglePin('job-1', 'ra-1');
+      expect(result.pinned).toBe(false);
+      expect(mockRepoAnalysisRepo.count).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('exportPortfolio', () => {
+    it('renders pinned repos as Markdown', async () => {
+      mockRepoAnalysisRepo.find!.mockResolvedValue([
+        {
+          repo: { name: 'alpha', fullName: 'user/alpha' },
+          summary: 'A neat tool.',
+          purpose: 'purpose',
+          techStack: ['TypeScript', 'NestJS'],
+          resumeBullet: 'Built alpha.',
+          compositeScore: 0.82,
+        },
+      ]);
+
+      const { contentType, body } = await service.exportPortfolio(
+        'job-1',
+        'markdown',
+      );
+      expect(contentType).toBe('text/markdown');
+      expect(body).toContain('## alpha');
+      expect(body).toContain('Built alpha.');
+      expect(body).toContain('TypeScript, NestJS');
+      expect(body).toContain('82/100');
+    });
+
+    it('renders JSON when requested', async () => {
+      mockRepoAnalysisRepo.find!.mockResolvedValue([
+        {
+          repo: { name: 'alpha', fullName: 'user/alpha' },
+          summary: 'A neat tool.',
+          techStack: ['TypeScript'],
+          resumeBullet: 'Built alpha.',
+          compositeScore: 0.82,
+        },
+      ]);
+
+      const { contentType, body } = await service.exportPortfolio(
+        'job-1',
+        'json',
+      );
+      expect(contentType).toBe('application/json');
+      const parsed = JSON.parse(body) as { name: string }[];
+      expect(parsed[0].name).toBe('alpha');
     });
   });
 

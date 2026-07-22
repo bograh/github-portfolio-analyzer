@@ -259,7 +259,7 @@
 
 **Tasks:**
 
-#### Task 6.1: Portfolio pinning backend
+#### Task 6.1: Portfolio pinning backend — ✅ Done
 
 **Files:**
 - Modify: `backend/src/database/entities/repo-analysis.entity.ts` (add `pinned` boolean)
@@ -268,7 +268,7 @@
 **Interfaces:**
 - Produces: `PATCH /analysis/:jobId/pin/:repoAnalysisId` → toggles `pinned` on a repo analysis. `GET /analysis/:jobId/portfolio` → returns only pinned analyses (with summaries, resume bullets, scores). Enforces max 6 pinned repos.
 
-#### Task 6.2: Frontend — portfolio selection page
+#### Task 6.2: Frontend — portfolio selection page — ✅ Done
 
 **Files:**
 - Modify: `frontend/src/app/portfolio/page.tsx`
@@ -278,7 +278,7 @@
 - Consumes: `GET /analysis/:jobId/portfolio` (needs jobId from session or URL param)
 - Produces: Shows pinned repos with their generated summary, tech tags, and draft resume bullet. "Remove" button to unpin. Counter showing "3 / 4 selected" with validation message.
 
-#### Task 6.3: Export endpoint (Markdown)
+#### Task 6.3: Export endpoint (Markdown) — ✅ Done
 
 **Files:**
 - Create: `backend/src/analysis/analysis.controller.ts` (add export endpoint)
@@ -286,7 +286,7 @@
 **Interfaces:**
 - Produces: `GET /analysis/:jobId/export?format=markdown` → returns a `text/markdown` document with each pinned repo as a section containing: repo name + link, summary, tech stack list, resume bullet, composite score. `format=json` returns same as raw JSON.
 
-#### Task 6.4: Frontend — export button + layout polish
+#### Task 6.4: Frontend — export button + layout polish — ✅ Done
 
 **Files:**
 - Modify: `frontend/src/app/portfolio/page.tsx`

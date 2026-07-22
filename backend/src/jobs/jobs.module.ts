@@ -5,10 +5,7 @@ import { PASS2_QUEUE } from '../analysis/pass2.constants';
 import { AnalysisProcessor } from './analysis.processor';
 
 @Module({
-  imports: [
-    BullModule.registerQueue({ name: PASS2_QUEUE }),
-    AnalysisModule,
-  ],
+  imports: [BullModule.registerQueue({ name: PASS2_QUEUE }), AnalysisModule],
   providers: [AnalysisProcessor],
 })
 export class JobsModule {}

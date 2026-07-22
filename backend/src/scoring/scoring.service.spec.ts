@@ -195,7 +195,12 @@ describe('ScoringService', () => {
 
     it('skips analyses whose repo is missing', () => {
       const analyses = [
-        { id: 'ra-x', repoId: 'ghost', complexityScore: 1, resumeReadinessScore: 1 },
+        {
+          id: 'ra-x',
+          repoId: 'ghost',
+          complexityScore: 1,
+          resumeReadinessScore: 1,
+        },
       ] as unknown as import('../database/entities/repo-analysis.entity').RepoAnalysis[];
       expect(service.rank(analyses, [])).toHaveLength(0);
     });

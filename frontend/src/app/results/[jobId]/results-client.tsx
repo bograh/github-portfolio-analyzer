@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import {
   getResults,
+  togglePin,
   type RankedRepo,
   type ResultsSort,
   type ResultsFilter,
@@ -28,7 +29,32 @@ function ScoreBadge({ label, value }: { label: string; value: number }) {
   );
 }
 
-function RepoCard({ item }: { item: RankedRepo }) {
+function RepoCard({
+  item,
+  jobId,
+  onToggled,
+}: {
+  item: RankedRepo;
+  jobId: string;
+  onToggled: (id: string, pinned: boolean) => void;
+}) {
+  const [pinning, setPinning] = useState(false);
+  const [pinError, setPinError] = useState<string | null>(null);
+  const pinned = item.analysis.pinned ?? false;
+
+  async function handlePin() {
+    setPinning(true);
+    setPinError(null);
+    try {
+      const res = await togglePin(jobId, item.analysis.id);
+      onToggled(item.analysis.id, res.pinned);
+    } catch (err) {
+      setPinError(err instanceof Error ? err.message : 'Failed to pin');
+    } finally {
+      setPinning(false);
+    }
+  }
+
   return (
     <div className="flex flex-col gap-3 rounded-xl border border-zinc-200 p-5 dark:border-zinc-800">
       <div className="flex items-start justify-between gap-3">
@@ -71,13 +97,18 @@ function RepoCard({ item }: { item: RankedRepo }) {
           />
         </div>
         <button
-          disabled
-          title="Available in the portfolio step"
-          className="cursor-not-allowed rounded-lg border border-zinc-300 px-3 py-1.5 text-sm text-zinc-400 dark:border-zinc-700"
+          onClick={handlePin}
+          disabled={pinning}
+          className={
+            pinned
+              ? 'rounded-lg bg-zinc-900 px-3 py-1.5 text-sm text-white disabled:opacity-50 dark:bg-white dark:text-zinc-900'
+              : 'rounded-lg border border-zinc-300 px-3 py-1.5 text-sm hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-700 dark:hover:bg-zinc-800'
+          }
         >
-          Pin to portfolio
+          {pinned ? '★ Pinned' : 'Pin to portfolio'}
         </button>
       </div>
+      {pinError && <p className="text-xs text-red-500">{pinError}</p>}
     </div>
   );
 }
@@ -97,29 +128,41 @@ export default function ResultsClient({ jobId }: { jobId: string }) {
   const [remaining, setRemaining] = useState<RankedRepo[]>([]);
   const [sort, setSort] = useState<ResultsSort>('compositeScore');
   const [filter, setFilter] = useState<ResultsFilter>('all');
-  const [loading, setLoading] = useState(true);
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const key = `${jobId}|${sort}|${filter}`;
+  const loading = loadedKey !== key;
+
+  function applyPinned(id: string, pinned: boolean) {
+    const patch = (list: RankedRepo[]) =>
+      list.map((r) =>
+        r.analysis.id === id
+          ? { ...r, analysis: { ...r.analysis, pinned } }
+          : r,
+      );
+    setTop10(patch);
+    setRemaining(patch);
+  }
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
     getResults(jobId, sort, filter)
       .then((data) => {
         if (cancelled) return;
         setTop10(data.top10);
         setRemaining(data.remaining);
+        setLoadedKey(key);
+        setError(null);
       })
       .catch((err) => {
         if (cancelled) return;
         setError(err instanceof Error ? err.message : 'Failed to load results');
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [jobId, sort, filter]);
+  }, [jobId, sort, filter, key]);
 
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-5xl flex-col gap-6 p-8">
@@ -176,7 +219,12 @@ export default function ResultsClient({ jobId }: { jobId: string }) {
             ) : (
               <div className="grid gap-4 sm:grid-cols-2">
                 {top10.map((item) => (
-                  <RepoCard key={item.analysis.id} item={item} />
+                  <RepoCard
+                    key={item.analysis.id}
+                    item={item}
+                    jobId={jobId}
+                    onToggled={applyPinned}
+                  />
                 ))}
               </div>
             )}
@@ -189,7 +237,12 @@ export default function ResultsClient({ jobId }: { jobId: string }) {
               </h2>
               <div className="grid gap-4 sm:grid-cols-2">
                 {remaining.map((item) => (
-                  <RepoCard key={item.analysis.id} item={item} />
+                  <RepoCard
+                    key={item.analysis.id}
+                    item={item}
+                    jobId={jobId}
+                    onToggled={applyPinned}
+                  />
                 ))}
               </div>
             </section>

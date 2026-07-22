@@ -2,10 +2,7 @@ import { Processor, WorkerHost, OnWorkerEvent } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
 import { Job } from 'bullmq';
 import { AnalysisService } from '../analysis/analysis.service';
-import {
-  PASS2_QUEUE,
-  type Pass2JobData,
-} from '../analysis/pass2.constants';
+import { PASS2_QUEUE, type Pass2JobData } from '../analysis/pass2.constants';
 
 const CONCURRENCY = 3;
 

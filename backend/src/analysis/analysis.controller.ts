@@ -1,19 +1,23 @@
 import {
   Controller,
   Post,
+  Patch,
   Get,
   Param,
   Query,
   Req,
+  Res,
   UseGuards,
   NotFoundException,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import {
   AnalysisService,
   type ResultsSort,
   type ResultsFilter,
+  type ExportFormat,
 } from './analysis.service';
 import { AuthGuard } from '../auth/auth.guard';
 import { AuthService } from '../auth/auth.service';
@@ -69,6 +73,46 @@ export class AnalysisController {
     @Query('filter') filter?: ResultsFilter,
   ) {
     return this.analysisService.getResults(jobId, sort, filter);
+  }
+
+  @Patch(':jobId/pin/:repoAnalysisId')
+  @UseGuards(AuthGuard)
+  async togglePin(
+    @Param('jobId') jobId: string,
+    @Param('repoAnalysisId') repoAnalysisId: string,
+  ) {
+    const analysis = await this.analysisService.togglePin(
+      jobId,
+      repoAnalysisId,
+    );
+    return { id: analysis.id, pinned: analysis.pinned };
+  }
+
+  @Get(':jobId/portfolio')
+  @UseGuards(AuthGuard)
+  async getPortfolio(@Param('jobId') jobId: string) {
+    return this.analysisService.getPortfolio(jobId);
+  }
+
+  @Get(':jobId/export')
+  @UseGuards(AuthGuard)
+  async exportPortfolio(
+    @Param('jobId') jobId: string,
+    @Res() res: Response,
+    @Query('format') format?: ExportFormat,
+  ) {
+    const { contentType, body } = await this.analysisService.exportPortfolio(
+      jobId,
+      format,
+    );
+    const ext = format === 'json' ? 'json' : 'md';
+    res
+      .setHeader('Content-Type', contentType)
+      .setHeader(
+        'Content-Disposition',
+        `attachment; filename="portfolio-${jobId}.${ext}"`,
+      )
+      .send(body);
   }
 
   @Get(':jobId')

@@ -140,3 +140,38 @@ export async function getResults(
     `/analysis/${jobId}/results?sort=${sort}&filter=${filter}`,
   );
 }
+
+export interface PortfolioItem {
+  id: string;
+  purpose: string;
+  techStack: string[];
+  summary: string | null;
+  resumeBullet: string | null;
+  compositeScore: number;
+  pinned: boolean;
+  repo: {
+    id: string;
+    name: string;
+    fullName: string;
+  };
+}
+
+export async function togglePin(
+  jobId: string,
+  repoAnalysisId: string,
+): Promise<{ id: string; pinned: boolean }> {
+  return apiFetch(`/analysis/${jobId}/pin/${repoAnalysisId}`, {
+    method: 'PATCH',
+  });
+}
+
+export async function getPortfolio(jobId: string): Promise<PortfolioItem[]> {
+  return apiFetch<PortfolioItem[]>(`/analysis/${jobId}/portfolio`);
+}
+
+export function exportUrl(
+  jobId: string,
+  format: 'markdown' | 'json' = 'markdown',
+): string {
+  return `${API_URL}/analysis/${jobId}/export?format=${format}`;
+}

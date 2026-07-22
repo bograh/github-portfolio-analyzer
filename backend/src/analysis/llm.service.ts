@@ -91,8 +91,10 @@ export class LlmService {
         });
       } catch (error) {
         lastError = error;
-        const status =
-          error instanceof OpenAI.APIError ? error.status : undefined;
+        const status: number | undefined =
+          error instanceof OpenAI.APIError
+            ? (error.status as number | undefined)
+            : undefined;
         if (status !== 429 || attempt === MAX_RETRIES) {
           throw error;
         }

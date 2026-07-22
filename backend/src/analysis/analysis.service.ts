@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  BadRequestException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
@@ -18,11 +22,12 @@ import { PASS2_QUEUE, type Pass2JobData } from './pass2.constants';
 import type { RankedRepo } from '../scoring/dto/score.dto';
 
 export type ResultsSort =
-  | 'compositeScore'
-  | 'complexityScore'
-  | 'resumeReadinessScore'
-  | 'name';
+  'compositeScore' | 'complexityScore' | 'resumeReadinessScore' | 'name';
 export type ResultsFilter = 'all' | 'top10';
+export type ExportFormat = 'markdown' | 'json';
+
+/** Max repos a user can pin to their final portfolio (PRD: narrow to 3-4). */
+const MAX_PINNED = 6;
 
 @Injectable()
 export class AnalysisService {
@@ -259,7 +264,8 @@ export class AnalysisService {
 
     const sorted = this.sortRanked(ranked, sort);
     const top10 = sorted.filter((r) => r.rank <= 10);
-    const remaining = filter === 'top10' ? [] : sorted.filter((r) => r.rank > 10);
+    const remaining =
+      filter === 'top10' ? [] : sorted.filter((r) => r.rank > 10);
 
     return { top10, remaining, job };
   }
@@ -289,6 +295,104 @@ export class AnalysisService {
         break;
     }
     return copy;
+  }
+
+  /**
+   * Toggle the `pinned` flag on a repo analysis. Enforces the MAX_PINNED cap
+   * when pinning (never blocks unpinning).
+   */
+  async togglePin(
+    jobId: string,
+    repoAnalysisId: string,
+  ): Promise<RepoAnalysis> {
+    const analysis = await this.analysisRepo.findOne({
+      where: { id: repoAnalysisId, jobId },
+    });
+    if (!analysis) {
+      throw new NotFoundException('Repo analysis not found');
+    }
+
+    if (!analysis.pinned) {
+      const pinnedCount = await this.analysisRepo.count({
+        where: { jobId, pinned: true },
+      });
+      if (pinnedCount >= MAX_PINNED) {
+        throw new BadRequestException(
+          `Cannot pin more than ${MAX_PINNED} repositories`,
+        );
+      }
+    }
+
+    analysis.pinned = !analysis.pinned;
+    return this.analysisRepo.save(analysis);
+  }
+
+  /** Return the pinned analyses for a job, highest composite score first. */
+  async getPortfolio(jobId: string): Promise<RepoAnalysis[]> {
+    return this.analysisRepo.find({
+      where: { jobId, pinned: true },
+      relations: { repo: true },
+      order: { compositeScore: 'DESC' },
+    });
+  }
+
+  /** Export the pinned portfolio as Markdown or JSON. */
+  async exportPortfolio(
+    jobId: string,
+    format: ExportFormat = 'markdown',
+  ): Promise<{ contentType: string; body: string }> {
+    const pinned = await this.getPortfolio(jobId);
+
+    if (format === 'json') {
+      return {
+        contentType: 'application/json',
+        body: JSON.stringify(
+          pinned.map((a) => ({
+            name: a.repo.name,
+            fullName: a.repo.fullName,
+            summary: a.summary,
+            techStack: a.techStack,
+            resumeBullet: a.resumeBullet,
+            compositeScore: a.compositeScore,
+          })),
+          null,
+          2,
+        ),
+      };
+    }
+
+    return { contentType: 'text/markdown', body: this.toMarkdown(pinned) };
+  }
+
+  private toMarkdown(pinned: RepoAnalysis[]): string {
+    const lines: string[] = ['# Portfolio', ''];
+    if (pinned.length === 0) {
+      lines.push('_No repositories pinned._');
+      return lines.join('\n');
+    }
+
+    for (const a of pinned) {
+      lines.push(
+        `## ${a.repo.name}`,
+        '',
+        `[${a.repo.fullName}](https://github.com/${a.repo.fullName})`,
+        '',
+        a.summary ?? a.purpose ?? '',
+        '',
+      );
+      if (a.techStack.length > 0) {
+        lines.push(`**Tech stack:** ${a.techStack.join(', ')}`, '');
+      }
+      if (a.resumeBullet) {
+        lines.push(`- ${a.resumeBullet}`, '');
+      }
+      lines.push(
+        `**Composite score:** ${Math.round(a.compositeScore * 100)}/100`,
+        '',
+      );
+    }
+
+    return lines.join('\n');
   }
 
   async getJob(jobId: string): Promise<{
