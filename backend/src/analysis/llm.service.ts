@@ -77,7 +77,7 @@ export class LlmService {
   private async callWithRetry(
     userPrompt: string,
   ): Promise<OpenAI.Chat.Completions.ChatCompletion> {
-    let lastError: unknown;
+    let lastError: Error = new Error('LLM request failed');
 
     for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
       try {
@@ -90,13 +90,13 @@ export class LlmService {
           ],
         });
       } catch (error) {
-        lastError = error;
+        lastError = error instanceof Error ? error : new Error(String(error));
         const status: number | undefined =
           error instanceof OpenAI.APIError
             ? (error.status as number | undefined)
             : undefined;
         if (status !== 429 || attempt === MAX_RETRIES) {
-          throw error;
+          throw lastError;
         }
         const backoff = BASE_BACKOFF_MS * 2 ** attempt;
         this.logger.warn(
@@ -106,9 +106,7 @@ export class LlmService {
       }
     }
 
-    throw lastError instanceof Error
-      ? lastError
-      : new Error('LLM request failed');
+    throw lastError;
   }
 
   private buildUserPrompt(context: RepoContext): string {

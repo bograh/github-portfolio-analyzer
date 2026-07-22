@@ -99,7 +99,8 @@ export class GithubService {
     for (let attempt = 0; ; attempt++) {
       try {
         return await fn();
-      } catch (error) {
+      } catch (caught) {
+        const error = caught instanceof Error ? caught : new Error(String(caught));
         const waitMs = this.rateLimitWaitMs(error);
         if (waitMs === null || attempt >= MAX_RATE_LIMIT_RETRIES) {
           throw error;

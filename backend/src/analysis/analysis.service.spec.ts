@@ -183,22 +183,21 @@ describe('AnalysisService', () => {
           fullName: 'user/repo-c',
           size: 100,
           stargazersCount: 0,
-          description: null,
           fork: true,
           archived: false,
           pushedAt: new Date(),
         },
       ];
 
-      mockJobRepo.create.mockReturnValue(mockJob);
-      mockJobRepo.save.mockImplementation((job: Partial<AnalysisJob>) => {
+      mockJobRepo.create!.mockReturnValue(mockJob);
+      mockJobRepo.save!.mockImplementation((job: Partial<AnalysisJob>) => {
         Object.assign(lastSavedJob, job);
         return Promise.resolve(job);
       });
-      mockGithubService.fetchAndUpsertRepos.mockResolvedValue(mockRepos);
-      mockRepoRepo.find.mockResolvedValue(mockRepos);
+      mockGithubService.fetchAndUpsertRepos!.mockResolvedValue(mockRepos);
+      mockRepoRepo.find!.mockResolvedValue(mockRepos);
 
-      mockScoringService.scoreHeuristic.mockImplementation(
+      mockScoringService.scoreHeuristic!.mockImplementation(
         (repo: Partial<Repo>) => {
           if (repo.fork || repo.archived) return null;
           if (repo.id === 'repo-1') {
@@ -263,12 +262,12 @@ describe('AnalysisService', () => {
         updatedAt: new Date(),
       };
 
-      mockJobRepo.create.mockReturnValue(mockJob);
-      mockJobRepo.save.mockImplementation((job: Partial<AnalysisJob>) => {
+      mockJobRepo.create!.mockReturnValue(mockJob);
+      mockJobRepo.save!.mockImplementation((job: Partial<AnalysisJob>) => {
         Object.assign(lastSavedJob, job);
         return Promise.resolve(job);
       });
-      mockGithubService.fetchAndUpsertRepos.mockRejectedValue(
+      mockGithubService.fetchAndUpsertRepos!.mockRejectedValue(
         new Error('GitHub API error'),
       );
 
@@ -522,7 +521,7 @@ describe('AnalysisService', () => {
         updatedAt: new Date('2025-01-02'),
       };
 
-      mockJobRepo.findOne.mockResolvedValue(mockJob);
+      mockJobRepo.findOne!.mockResolvedValue(mockJob);
 
       const result = await service.getJob('job-1');
 
@@ -538,7 +537,7 @@ describe('AnalysisService', () => {
     });
 
     it('should return null for non-existent job', async () => {
-      mockJobRepo.findOne.mockResolvedValue(null);
+      mockJobRepo.findOne!.mockResolvedValue(null);
 
       const result = await service.getJob('non-existent');
       expect(result).toBeNull();

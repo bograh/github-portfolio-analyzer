@@ -23,7 +23,7 @@ describe('GithubService', () => {
   beforeEach(async () => {
     mockRequest = jest.fn();
 
-    (Octokit as jest.Mock).mockImplementation(() => ({
+    (Octokit as unknown as jest.Mock).mockImplementation(() => ({
       request: mockRequest,
     }));
 
@@ -116,10 +116,12 @@ describe('GithubService', () => {
         username: 'testuser',
       } as User;
 
-      mockRepo.findOne.mockResolvedValue(null);
-      mockRepo.create.mockImplementation((data: Partial<Repo>) => data as Repo);
-      mockRepo.save.mockImplementation((repo: Repo) =>
-        Promise.resolve({ id: 'repo-1', ...repo }),
+      mockRepo.findOne!.mockResolvedValue(null);
+      mockRepo.create!.mockImplementation(
+        (data: Partial<Repo>) => data as Repo,
+      );
+      mockRepo.save!.mockImplementation((repo: Repo) =>
+        Promise.resolve({ ...repo, id: 'repo-1' }),
       );
 
       const result = await service.fetchAndUpsertRepos(user, 'mock-token');

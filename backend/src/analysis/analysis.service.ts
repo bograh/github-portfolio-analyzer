@@ -92,7 +92,7 @@ export class AnalysisService {
       job.status = 'failed';
       job.error = error instanceof Error ? error.message : String(error);
       await this.jobRepo.save(job);
-      throw error;
+      throw error instanceof Error ? error : new Error(String(error));
     }
   }
 
