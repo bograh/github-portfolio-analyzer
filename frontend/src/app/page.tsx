@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { checkAuth, listRepos } from '@/lib/api';
+import { useRouter } from 'next/navigation';
+import { checkAuth, listRepos, startAnalysis } from '@/lib/api';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
@@ -22,10 +23,24 @@ interface User {
 }
 
 export default function ConnectPage() {
+  const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
   const [repos, setRepos] = useState<Repo[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [analyzing, setAnalyzing] = useState(false);
+
+  async function handleAnalyze() {
+    setAnalyzing(true);
+    setError(null);
+    try {
+      const { jobId } = await startAnalysis();
+      router.push(`/analysis/${jobId}`);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to start analysis');
+      setAnalyzing(false);
+    }
+  }
 
   useEffect(() => {
     async function init() {
@@ -84,9 +99,18 @@ export default function ConnectPage() {
     <main className="flex min-h-screen flex-col items-center gap-6 p-8">
       <div className="w-full max-w-2xl">
         <h1 className="text-2xl font-semibold mb-1">GitHub Portfolio Analyzer</h1>
-        <p className="text-zinc-600 dark:text-zinc-400 mb-6">
-          Logged in as <strong>{user.username}</strong>
-        </p>
+        <div className="mb-6 flex items-center justify-between gap-4">
+          <p className="text-zinc-600 dark:text-zinc-400">
+            Logged in as <strong>{user.username}</strong>
+          </p>
+          <button
+            onClick={handleAnalyze}
+            disabled={analyzing}
+            className="rounded-lg bg-zinc-900 px-5 py-2.5 text-sm text-white transition-colors hover:bg-zinc-800 disabled:opacity-50 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
+          >
+            {analyzing ? 'Starting…' : 'Analyze my repos'}
+          </button>
+        </div>
 
         {repos.length === 0 ? (
           <p className="text-zinc-500">No repositories found.</p>

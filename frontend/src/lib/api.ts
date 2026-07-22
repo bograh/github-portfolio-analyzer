@@ -56,3 +56,30 @@ export async function listRepos(
     `/github/repos?page=${page}&perPage=${perPage}`,
   );
 }
+
+export type AnalysisStatus =
+  | 'queued'
+  | 'pass1_started'
+  | 'pass1_complete'
+  | 'pass2_started'
+  | 'pass2_complete'
+  | 'failed';
+
+export interface AnalysisJob {
+  id: string;
+  status: AnalysisStatus;
+  candidateCount: number;
+  totalRepos: number;
+  createdAt: string;
+}
+
+export async function startAnalysis(): Promise<{
+  jobId: string;
+  candidateCount: number;
+}> {
+  return apiFetch('/analysis/start', { method: 'POST' });
+}
+
+export async function getJob(jobId: string): Promise<AnalysisJob> {
+  return apiFetch<AnalysisJob>(`/analysis/${jobId}`);
+}

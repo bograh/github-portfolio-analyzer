@@ -26,7 +26,7 @@
 
 **Tasks:**
 
-#### Task 1.1: Fill in User and GithubConnection entities
+#### Task 1.1: Fill in User and GithubConnection entities — ✅ Done
 
 **Files:**
 - Modify: `backend/src/database/entities/user.entity.ts`
@@ -35,7 +35,7 @@
 **Interfaces:**
 - Produces: `User` entity with columns `id`, `githubId`, `username`, `avatarUrl`, `createdAt`. `GithubConnection` entity with columns `id`, `encryptedAccessToken`, `scopes`, `installedAt`, and a `@ManyToOne` relation to `User`.
 
-#### Task 1.2: AuthService — GitHub App OAuth + token encryption
+#### Task 1.2: AuthService — GitHub App OAuth + token encryption — ✅ Done
 
 **Files:**
 - Create: `backend/src/auth/auth.service.ts`
@@ -46,7 +46,7 @@
 
 **Dependencies:** `pnpm add @nestjs/jwt jsonwebtoken`. Uses `JwtService` from `@nestjs/jwt` for token signing. Uses Node's `crypto` module with `TOKEN_ENCRYPTION_KEY` from env for encrypting GitHub access tokens at rest.
 
-#### Task 1.3: AuthController + JWT guard + cookie middleware
+#### Task 1.3: AuthController + JWT guard + cookie middleware — ✅ Done
 
 **Files:**
 - Create: `backend/src/auth/auth.controller.ts`
@@ -59,7 +59,7 @@
 **Interfaces:**
 - Produces: `GET /auth/github` → redirect to GitHub OAuth, `GET /auth/github/callback?code=...` → sets JWT httpOnly cookie, redirects to frontend, `GET /auth/me` → returns current user. `@UseGuards(AuthGuard)` decorator for protected routes.
 
-#### Task 1.4: GithubService — Octokit repo listing
+#### Task 1.4: GithubService — Octokit repo listing — ✅ Done
 
 **Files:**
 - Create: `backend/src/github/github.service.ts`
@@ -69,7 +69,7 @@
 **Interfaces:**
 - Produces: `GithubService.listRepos(accessToken, { page, perPage }) → { repos: Partial<Repo>[], hasMore: boolean }`. Uses Octokit `GET /user/repos` with pagination. `GET /github/repos?page=1&perPage=30` → paginated repo list.
 
-#### Task 1.5: Fill Repo entity + upsert cached metadata
+#### Task 1.5: Fill Repo entity + upsert cached metadata — ✅ Done
 
 **Files:**
 - Modify: `backend/src/database/entities/repo.entity.ts`
@@ -79,7 +79,7 @@
 - Consumes: `GithubService.listRepos()` from Task 1.4
 - Produces: `Repo` entity columns: `id`, `githubId`, `ownerId`, `name`, `fullName`, `description`, `language`, `size`, `stargazersCount`, `fork`, `archived`, `pushedAt`, `createdAt`, `updatedAt`. Relationship to `User`. `GithubService.fetchAndUpsertRepos(user, accessToken)` → full fetch+upsert.
 
-#### Task 1.6: Frontend — connect screen + OAuth flow + basic repo listing
+#### Task 1.6: Frontend — connect screen + OAuth flow + basic repo listing — ✅ Done
 
 **Files:**
 - Modify: `frontend/src/app/page.tsx`
@@ -98,7 +98,7 @@
 
 **Tasks:**
 
-#### Task 2.1: ScoringService — metadata heuristics
+#### Task 2.1: ScoringService — metadata heuristics — ✅ Done
 
 **Files:**
 - Create: `backend/src/scoring/scoring.service.ts`
@@ -108,7 +108,7 @@
 **Interfaces:**
 - Produces: `ScoringService.scoreHeuristic(repo: Repo) → HeuristicScore { recencyScore, substanceScore, diversityScore, readmeScore, totalScore }`. Scoring rules: push date within 12 months = highest recency, size/kB thresholds for substance, language count for diversity, README length > 200 chars = signal. Excludes forks and archived by default.
 
-#### Task 2.2: AnalysisJob entity + job lifecycle
+#### Task 2.2: AnalysisJob entity + job lifecycle — ✅ Done
 
 **Files:**
 - Modify: `backend/src/database/entities/analysis-job.entity.ts`
@@ -116,7 +116,7 @@
 **Interfaces:**
 - Produces: `AnalysisJob` entity with columns: `id`, `userId` (relation to User), `status` (enum: `queued | pass1_started | pass1_complete | pass2_started | pass2_complete | failed`), `candidateCount`, `totalRepos`, `error`, `createdAt`, `updatedAt`.
 
-#### Task 2.3: AnalysisService — run pass 1 orchestration
+#### Task 2.3: AnalysisService — run pass 1 orchestration — ✅ Done
 
 **Files:**
 - Create: `backend/src/analysis/analysis.service.ts`
@@ -127,7 +127,7 @@
 - Consumes: `GithubService.fetchAndUpsertRepos()`, `ScoringService.scoreHeuristic()`
 - Produces: `POST /analysis/start` → creates `AnalysisJob(status: queued)`, runs pass 1 (fetch repos, score each, filter top ~25), updates job to `status: pass1_complete`, stores candidate repo IDs on job. Returns `{ jobId, candidateCount }`.
 
-#### Task 2.4: Frontend — pass 1 progress screen
+#### Task 2.4: Frontend — pass 1 progress screen — ✅ Done
 
 **Files:**
 - Modify: `frontend/src/app/analysis/[jobId]/page.tsx`
