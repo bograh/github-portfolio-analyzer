@@ -54,8 +54,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             role="status"
             className={
               t.variant === 'error'
-                ? 'pointer-events-auto rounded-lg bg-red-600 px-4 py-2.5 text-sm text-white shadow-lg'
-                : 'pointer-events-auto rounded-lg bg-emerald-600 px-4 py-2.5 text-sm text-white shadow-lg'
+                ? 'pointer-events-auto rounded-lg bg-danger px-4 py-2.5 text-sm text-white shadow-lg'
+                : 'pointer-events-auto rounded-lg bg-success px-4 py-2.5 text-sm text-white shadow-lg'
             }
           >
             {t.message}
