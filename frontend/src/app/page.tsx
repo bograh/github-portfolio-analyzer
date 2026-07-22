@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { checkAuth, listRepos, startAnalysis } from '@/lib/api';
+import { useToast } from '@/components/toast';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
@@ -24,6 +25,7 @@ interface User {
 
 export default function ConnectPage() {
   const router = useRouter();
+  const { notify } = useToast();
   const [user, setUser] = useState<User | null>(null);
   const [repos, setRepos] = useState<Repo[]>([]);
   const [loading, setLoading] = useState(true);
@@ -37,7 +39,10 @@ export default function ConnectPage() {
       const { jobId } = await startAnalysis();
       router.push(`/analysis/${jobId}`);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Failed to start analysis');
+      const message =
+        err instanceof Error ? err.message : 'Failed to start analysis';
+      setError(message);
+      notify(message);
       setAnalyzing(false);
     }
   }

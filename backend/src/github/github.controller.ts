@@ -9,6 +9,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { GithubService } from './github.service';
+import { RateLimitService } from './rate-limit.service';
 import { AuthGuard } from '../auth/auth.guard';
 import { GithubConnection } from '../database/entities/github-connection.entity';
 import { AuthService } from '../auth/auth.service';
@@ -19,6 +20,7 @@ import type { AuthenticatedRequest } from '../auth/types';
 export class GithubController {
   constructor(
     private readonly githubService: GithubService,
+    private readonly rateLimitService: RateLimitService,
     private readonly authService: AuthService,
     @InjectRepository(GithubConnection)
     private readonly connectionRepo: Repository<GithubConnection>,
@@ -33,8 +35,24 @@ export class GithubController {
     @Query('page') page?: string,
     @Query('perPage') perPage?: string,
   ) {
-    const payload = req.user;
-    const user = await this.userRepo.findOne({ where: { id: payload.sub } });
+    const accessToken = await this.resolveAccessToken(req);
+    return this.githubService.listRepos(accessToken, {
+      page: page ? parseInt(page, 10) : 1,
+      perPage: perPage ? parseInt(perPage, 10) : 30,
+    });
+  }
+
+  @Get('rate-limit')
+  @UseGuards(AuthGuard)
+  async rateLimit(@Req() req: AuthenticatedRequest) {
+    const accessToken = await this.resolveAccessToken(req);
+    return this.rateLimitService.checkLimit(accessToken);
+  }
+
+  private async resolveAccessToken(req: AuthenticatedRequest): Promise<string> {
+    const user = await this.userRepo.findOne({
+      where: { id: req.user.sub },
+    });
     if (!user) {
       throw new NotFoundException('User not found');
     }
@@ -46,13 +64,6 @@ export class GithubController {
       throw new NotFoundException('No GitHub connection found');
     }
 
-    const accessToken = this.authService.decryptToken(
-      connection.encryptedAccessToken,
-    );
-
-    return this.githubService.listRepos(accessToken, {
-      page: page ? parseInt(page, 10) : 1,
-      perPage: perPage ? parseInt(perPage, 10) : 30,
-    });
+    return this.authService.decryptToken(connection.encryptedAccessToken);
   }
 }

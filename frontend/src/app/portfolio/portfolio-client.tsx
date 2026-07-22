@@ -7,11 +7,13 @@ import {
   exportUrl,
   type PortfolioItem,
 } from '@/lib/api';
+import { useToast } from '@/components/toast';
 
 const MIN_PICKS = 3;
 const MAX_PICKS = 4;
 
 export default function PortfolioClient({ jobId }: { jobId: string | null }) {
+  const { notify } = useToast();
   const [items, setItems] = useState<PortfolioItem[]>([]);
   const [loading, setLoading] = useState(jobId != null);
   const [error, setError] = useState<string | null>(null);
@@ -37,8 +39,9 @@ export default function PortfolioClient({ jobId }: { jobId: string | null }) {
     try {
       await togglePin(jobId, id);
       setItems((prev) => prev.filter((i) => i.id !== id));
+      notify('Removed from portfolio', 'success');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to remove');
+      notify(err instanceof Error ? err.message : 'Failed to remove');
     }
   }
 

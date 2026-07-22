@@ -8,6 +8,7 @@ import {
   type ResultsSort,
   type ResultsFilter,
 } from '@/lib/api';
+import { useToast } from '@/components/toast';
 
 const SORT_OPTIONS: { value: ResultsSort; label: string }[] = [
   { value: 'compositeScore', label: 'Composite score' },
@@ -38,18 +39,18 @@ function RepoCard({
   jobId: string;
   onToggled: (id: string, pinned: boolean) => void;
 }) {
+  const { notify } = useToast();
   const [pinning, setPinning] = useState(false);
-  const [pinError, setPinError] = useState<string | null>(null);
   const pinned = item.analysis.pinned ?? false;
 
   async function handlePin() {
     setPinning(true);
-    setPinError(null);
     try {
       const res = await togglePin(jobId, item.analysis.id);
       onToggled(item.analysis.id, res.pinned);
+      notify(res.pinned ? 'Pinned to portfolio' : 'Removed from portfolio', 'success');
     } catch (err) {
-      setPinError(err instanceof Error ? err.message : 'Failed to pin');
+      notify(err instanceof Error ? err.message : 'Failed to pin');
     } finally {
       setPinning(false);
     }
@@ -108,7 +109,6 @@ function RepoCard({
           {pinned ? '★ Pinned' : 'Pin to portfolio'}
         </button>
       </div>
-      {pinError && <p className="text-xs text-red-500">{pinError}</p>}
     </div>
   );
 }

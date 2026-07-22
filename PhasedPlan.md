@@ -299,26 +299,25 @@
 
 ### Post-Phase: Polish & Hardening
 
-#### Task P.1: Error handling + loading states
+#### Task P.1: Error handling + loading states — ✅ Done
 
-- Wrap all backend controllers in try/catch with standardized error responses (`{ error: string, statusCode: number }`).
-- Frontend: loading skeletons, error boundaries, toast notifications for failures.
+- ~~Wrap all backend controllers in try/catch with standardized error responses (`{ error: string, statusCode: number }`).~~ Implemented as a global `AllExceptionsFilter` (cleaner than per-controller try/catch).
+- Frontend: loading skeletons (results grid), route `error.tsx` boundary, and a `ToastProvider`/`useToast` toast system wired into failure paths.
 
-#### Task P.2: Validation + DTOs
+#### Task P.2: Validation + DTOs — ✅ Done
 
-- Add `class-validator` decorators to all DTOs.
-- Add `ValidationPipe` to `main.ts` bootstrap.
-- Validate env vars at startup using `ConfigService.getOrThrow`.
+- `class-validator` decorators on DTOs; `ValidationPipe` in `main.ts` bootstrap.
+- Env vars validated at startup via a `validateEnv` ConfigModule hook (fails fast on missing keys); `getOrThrow` used for critical reads.
 
-#### Task P.3: Rate limit handling on GitHub API
+#### Task P.3: Rate limit handling on GitHub API — ✅ Done
 
-- `GithubService` wraps Octokit with automatic retry on 403 rate-limit responses (wait for `x-ratelimit-reset` header).
-- Expose `RateLimitService.checkLimit()` so the UI can warn users before starting analysis.
+- `GithubService` routes Octokit calls through `withRateLimitRetry`, waiting for `x-ratelimit-reset` on 403/429 rate-limit responses (bounded).
+- `RateLimitService.checkLimit()` exposed via `GET /github/rate-limit` so the UI can warn users before starting analysis.
 
-#### Task P.4: Dockerize for deployment
+#### Task P.4: Dockerize for deployment — ✅ Done
 
-- Add `backend/Dockerfile` and `frontend/Dockerfile`.
-- Add production `docker-compose.yml` variant (vs dev one already at root).
+- `backend/Dockerfile` (multi-stage, prod deps only) and `frontend/Dockerfile` (Next standalone output), plus `.dockerignore` files.
+- Production `docker-compose.prod.yml` (full stack with healthchecks) vs the dev `docker-compose.yml` (Postgres + Redis only).
 
 ---
 

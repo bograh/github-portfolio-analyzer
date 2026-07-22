@@ -9,10 +9,11 @@ import { GithubModule } from './github/github.module';
 import { AnalysisModule } from './analysis/analysis.module';
 import { ScoringModule } from './scoring/scoring.module';
 import { JobsModule } from './jobs/jobs.module';
+import { validateEnv } from './common/env.validation';
 
 @Module({
   imports: [
-    ConfigModule.forRoot({ isGlobal: true }),
+    ConfigModule.forRoot({ isGlobal: true, validate: validateEnv }),
     TypeOrmModule.forRootAsync({
       useFactory: (config: ConfigService) => ({
         type: 'postgres',

@@ -1,9 +1,13 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Octokit } from 'octokit';
 import { Repo } from '../database/entities/repo.entity';
 import { User } from '../database/entities/user.entity';
+
+// Cap how long we're willing to block waiting for a rate-limit reset.
+const MAX_RATE_LIMIT_WAIT_MS = 60_000;
+const MAX_RATE_LIMIT_RETRIES = 2;
 
 interface ListReposOptions {
   page: number;
@@ -79,10 +83,53 @@ const MAX_FILE_BYTES = 40_000;
 
 @Injectable()
 export class GithubService {
+  private readonly logger = new Logger(GithubService.name);
+
   constructor(
     @InjectRepository(Repo)
     private readonly repoRepo: Repository<Repo>,
   ) {}
+
+  /**
+   * Run an Octokit call, retrying on a primary rate-limit (403 with
+   * `x-ratelimit-remaining: 0`) by waiting until the reset time reported by
+   * GitHub (bounded by MAX_RATE_LIMIT_WAIT_MS).
+   */
+  private async withRateLimitRetry<T>(fn: () => Promise<T>): Promise<T> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await fn();
+      } catch (error) {
+        const waitMs = this.rateLimitWaitMs(error);
+        if (waitMs === null || attempt >= MAX_RATE_LIMIT_RETRIES) {
+          throw error;
+        }
+        this.logger.warn(
+          `GitHub rate limit hit; waiting ${Math.round(waitMs / 1000)}s before retry ${attempt + 1}/${MAX_RATE_LIMIT_RETRIES}`,
+        );
+        await sleep(waitMs);
+      }
+    }
+  }
+
+  /** Returns ms to wait for a rate-limited error, or null if not rate-limited. */
+  private rateLimitWaitMs(error: unknown): number | null {
+    const err = error as {
+      status?: number;
+      response?: { headers?: Record<string, string> };
+    };
+    if (err.status !== 403 && err.status !== 429) return null;
+
+    const headers = err.response?.headers ?? {};
+    if (headers['x-ratelimit-remaining'] !== '0') return null;
+
+    const reset = Number(headers['x-ratelimit-reset']);
+    if (!Number.isFinite(reset)) return null;
+
+    const waitMs = reset * 1000 - Date.now();
+    if (waitMs <= 0) return 0;
+    return Math.min(waitMs, MAX_RATE_LIMIT_WAIT_MS);
+  }
 
   async listRepos(
     accessToken: string,
@@ -92,12 +139,14 @@ export class GithubService {
     const perPageActual = Math.min(perPage, 100);
     const octokit = new Octokit({ auth: accessToken });
 
-    const response = await octokit.request('GET /user/repos', {
-      per_page: perPageActual,
-      page,
-      sort: 'pushed',
-      direction: 'desc',
-    });
+    const response = await this.withRateLimitRetry(() =>
+      octokit.request('GET /user/repos', {
+        per_page: perPageActual,
+        page,
+        sort: 'pushed',
+        direction: 'desc',
+      }),
+    );
 
     const repos = response.data;
     const hasMore = repos.length === perPageActual;
@@ -165,15 +214,18 @@ export class GithubService {
   ): Promise<TreeNode[]> {
     const octokit = new Octokit({ auth: accessToken });
 
-    const repoInfo = await octokit.request('GET /repos/{owner}/{repo}', {
-      owner,
-      repo,
-    });
+    const repoInfo = await this.withRateLimitRetry(() =>
+      octokit.request('GET /repos/{owner}/{repo}', { owner, repo }),
+    );
     const defaultBranch = repoInfo.data.default_branch;
 
-    const tree = await octokit.request(
-      'GET /repos/{owner}/{repo}/git/trees/{tree_sha}',
-      { owner, repo, tree_sha: defaultBranch, recursive: '1' },
+    const tree = await this.withRateLimitRetry(() =>
+      octokit.request('GET /repos/{owner}/{repo}/git/trees/{tree_sha}', {
+        owner,
+        repo,
+        tree_sha: defaultBranch,
+        recursive: '1',
+      }),
     );
 
     return tree.data.tree
@@ -202,9 +254,12 @@ export class GithubService {
     const octokit = new Octokit({ auth: accessToken });
 
     try {
-      const response = await octokit.request(
-        'GET /repos/{owner}/{repo}/contents/{path}',
-        { owner, repo, path },
+      const response = await this.withRateLimitRetry(() =>
+        octokit.request('GET /repos/{owner}/{repo}/contents/{path}', {
+          owner,
+          repo,
+          path,
+        }),
       );
 
       const data = response.data;
@@ -282,9 +337,8 @@ export class GithubService {
   ): Promise<string | null> {
     const octokit = new Octokit({ auth: accessToken });
     try {
-      const response = await octokit.request(
-        'GET /repos/{owner}/{repo}/readme',
-        { owner, repo },
+      const response = await this.withRateLimitRetry(() =>
+        octokit.request('GET /repos/{owner}/{repo}/readme', { owner, repo }),
       );
       if (!response.data.content) return null;
       return Buffer.from(response.data.content, 'base64').toString('utf-8');
@@ -313,6 +367,10 @@ export class GithubService {
     }
     return files;
   }
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function basename(path: string): string {
