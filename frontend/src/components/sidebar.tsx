@@ -1,6 +1,14 @@
 'use client';
 
+import type { ComponentType } from 'react';
 import type { User } from '@/lib/api';
+import {
+  RepoIcon,
+  ActivityIcon,
+  BarChartIcon,
+  BriefcaseIcon,
+  type IconProps,
+} from './icons';
 
 export type PanelId = 'repos' | 'analysis' | 'results' | 'portfolio';
 
@@ -10,11 +18,11 @@ export interface SidebarProps {
   user: User;
 }
 
-const NAV_ITEMS: { id: PanelId; label: string; icon: string }[] = [
-  { id: 'repos', label: 'Repositories', icon: 'R' },
-  { id: 'analysis', label: 'Analysis', icon: 'A' },
-  { id: 'results', label: 'Results', icon: 'Rs' },
-  { id: 'portfolio', label: 'Portfolio', icon: 'Pf' },
+const NAV_ITEMS: { id: PanelId; label: string; Icon: ComponentType<IconProps> }[] = [
+  { id: 'repos', label: 'Repositories', Icon: RepoIcon },
+  { id: 'analysis', label: 'Analysis', Icon: ActivityIcon },
+  { id: 'results', label: 'Results', Icon: BarChartIcon },
+  { id: 'portfolio', label: 'Portfolio', Icon: BriefcaseIcon },
 ];
 
 export function Sidebar({ activePanel, onPanelChange, user }: SidebarProps) {
@@ -30,20 +38,18 @@ export function Sidebar({ activePanel, onPanelChange, user }: SidebarProps) {
         </div>
 
         <nav className="flex-1 space-y-0.5 p-2">
-          {NAV_ITEMS.map((item) => (
+          {NAV_ITEMS.map(({ id, label, Icon }) => (
             <button
-              key={item.id}
-              onClick={() => onPanelChange(item.id)}
-              className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors ${
-                activePanel === item.id
+              key={id}
+              onClick={() => onPanelChange(id)}
+              className={`flex w-full items-center gap-3 rounded-full px-3 py-2 text-sm transition-colors ${
+                activePanel === id
                   ? 'bg-accent/10 text-accent font-medium'
                   : 'text-muted hover:bg-border hover:text-fg'
               }`}
             >
-              <span className="flex h-5 w-5 items-center justify-center rounded text-[10px] font-bold">
-                {item.icon}
-              </span>
-              {item.label}
+              <Icon className="h-5 w-5" />
+              {label}
             </button>
           ))}
         </nav>
@@ -60,18 +66,16 @@ export function Sidebar({ activePanel, onPanelChange, user }: SidebarProps) {
 
       {/* Mobile bottom bar */}
       <nav className="fixed bottom-0 left-0 right-0 z-50 flex border-t border-border bg-surface lg:hidden">
-        {NAV_ITEMS.map((item) => (
+        {NAV_ITEMS.map(({ id, label, Icon }) => (
           <button
-            key={item.id}
-            onClick={() => onPanelChange(item.id)}
+            key={id}
+            onClick={() => onPanelChange(id)}
             className={`flex flex-1 flex-col items-center gap-0.5 py-2 text-[10px] transition-colors ${
-              activePanel === item.id
-                ? 'text-accent'
-                : 'text-muted'
+              activePanel === id ? 'text-accent' : 'text-muted'
             }`}
           >
-            <span className="text-sm font-bold">{item.icon}</span>
-            {item.label}
+            <Icon className="h-5 w-5" />
+            {label}
           </button>
         ))}
       </nav>
