@@ -2,6 +2,7 @@ import type { RankedRepo } from '@/lib/api';
 import { ScoreRing } from './score-ring';
 import { ProgressBar } from './progress-bar';
 import { TechPill } from './tech-pill';
+import { StarFilledIcon, StarOutlineIcon } from './icons';
 
 const MAX_VISIBLE_TECHS = 6;
 
@@ -17,7 +18,7 @@ export function ResultCard({ item, pinned, onPin }: ResultCardProps) {
   const overflow = techs.length - MAX_VISIBLE_TECHS;
 
   return (
-    <div className="rounded-xl border border-border bg-surface p-5">
+    <div className="rounded-2xl bg-surface p-5 shadow-sm dark:border dark:border-border dark:shadow-none">
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0 flex-1">
           <div className="mb-1 flex items-center gap-2">
@@ -67,13 +68,18 @@ export function ResultCard({ item, pinned, onPin }: ResultCardProps) {
           <ScoreRing score={item.compositeScore} size="md" />
           <button
             onClick={onPin}
-            className={`rounded-lg border px-3 py-1 text-xs transition-colors ${
+            className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs transition-colors ${
               pinned
                 ? 'border-accent/30 bg-accent/10 text-accent'
                 : 'border-border text-muted hover:border-muted/30 hover:text-fg'
             }`}
           >
-            {pinned ? '\u2605 Pinned' : '\u2606 Pin'}
+            {pinned ? (
+              <StarFilledIcon className="h-3.5 w-3.5" />
+            ) : (
+              <StarOutlineIcon className="h-3.5 w-3.5" />
+            )}
+            {pinned ? 'Pinned' : 'Pin'}
           </button>
         </div>
       </div>

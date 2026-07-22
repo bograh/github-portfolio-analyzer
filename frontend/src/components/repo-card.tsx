@@ -1,6 +1,7 @@
 import type { Repo } from '@/lib/api';
 import { TechPill } from './tech-pill';
 import { ProgressBar } from './progress-bar';
+import { StarOutlineIcon } from './icons';
 
 function daysAgo(dateStr: string | null): string {
   if (!dateStr) return 'never';
@@ -23,7 +24,7 @@ export function RepoCard({ repo }: RepoCardProps) {
   const sizeBar = Math.min(1, sizeKB / 5000);
 
   return (
-    <div className="rounded-xl border border-border bg-surface p-4 transition-colors hover:border-muted/30">
+    <div className="rounded-2xl bg-surface p-4 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md dark:border dark:border-border dark:shadow-none">
       <div className="mb-2 flex items-start justify-between gap-2">
         <div className="min-w-0">
           <a
@@ -38,12 +39,12 @@ export function RepoCard({ repo }: RepoCardProps) {
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           {repo.fork && (
-            <span className="rounded border border-border px-1.5 py-0.5 text-[10px] text-muted">
+            <span className="rounded-full bg-muted/10 px-2 py-0.5 text-[10px] text-muted">
               fork
             </span>
           )}
           {repo.archived && (
-            <span className="rounded border border-border px-1.5 py-0.5 text-[10px] text-warning">
+            <span className="rounded-full bg-warning/10 px-2 py-0.5 text-[10px] text-warning">
               archived
             </span>
           )}
@@ -59,12 +60,15 @@ export function RepoCard({ repo }: RepoCardProps) {
       </div>
 
       <div className="flex items-center gap-4 text-xs text-muted">
-        <span>&#9733; {repo.stargazersCount}</span>
+        <span className="inline-flex items-center gap-1">
+          <StarOutlineIcon className="h-3.5 w-3.5" />
+          {repo.stargazersCount}
+        </span>
         <span>{daysAgo(repo.pushedAt)}</span>
       </div>
 
       <div className="mt-3">
-        <ProgressBar value={sizeBar} label={`${sizeKB} KB`} color="success" />
+        <ProgressBar value={sizeBar} label={`${sizeKB} KB`} color="info" />
       </div>
     </div>
   );
