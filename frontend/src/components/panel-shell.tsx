@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 export interface PanelShellProps {
   title: string;
   subtitle?: string;
+  headerRight?: ReactNode;
   loading?: boolean;
   error?: string | null;
   empty?: boolean;
@@ -14,6 +15,7 @@ export interface PanelShellProps {
 export function PanelShell({
   title,
   subtitle,
+  headerRight,
   loading,
   error,
   empty,
@@ -23,9 +25,12 @@ export function PanelShell({
 }: PanelShellProps) {
   return (
     <div className="flex flex-1 flex-col p-6 lg:p-8">
-      <div className="mb-6">
-        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-        {subtitle && <p className="mt-1 text-sm text-muted">{subtitle}</p>}
+      <div className="mb-6 flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-bold tracking-tight">{title}</h1>
+          {subtitle && <p className="mt-1 text-sm text-muted">{subtitle}</p>}
+        </div>
+        {headerRight && <div className="shrink-0">{headerRight}</div>}
       </div>
 
       {loading && (
