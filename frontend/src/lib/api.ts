@@ -12,17 +12,18 @@ async function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {
     throw new Error(`API error ${res.status}: ${text}`);
   }
 
+  if (res.status === 204) return undefined as T;
   return res.json();
 }
 
-interface User {
+export interface User {
   id: string;
   githubId: number;
   username: string;
   avatarUrl: string;
 }
 
-interface Repo {
+export interface Repo {
   githubId: number;
   name: string;
   fullName: string;
@@ -35,7 +36,7 @@ interface Repo {
   pushedAt: string | null;
 }
 
-interface ListReposResponse {
+export interface ListReposResponse {
   repos: Repo[];
   hasMore: boolean;
 }
@@ -50,11 +51,12 @@ export async function checkAuth(): Promise<User | null> {
 
 export async function listRepos(
   page = 1,
-  perPage = 30,
+  perPage = 100,
+  since?: string,
 ): Promise<ListReposResponse> {
-  return apiFetch<ListReposResponse>(
-    `/github/repos?page=${page}&perPage=${perPage}`,
-  );
+  const params = new URLSearchParams({ page: String(page), perPage: String(perPage) });
+  if (since) params.set('since', since);
+  return apiFetch<ListReposResponse>(`/github/repos?${params.toString()}`);
 }
 
 export type AnalysisStatus =
@@ -63,7 +65,8 @@ export type AnalysisStatus =
   | 'pass1_complete'
   | 'pass2_started'
   | 'pass2_complete'
-  | 'failed';
+  | 'failed'
+  | 'cancelled';
 
 export interface AnalysisJob {
   id: string;
@@ -75,15 +78,64 @@ export interface AnalysisJob {
   createdAt: string;
 }
 
-export async function startAnalysis(): Promise<{
+export interface JobListItem {
+  id: string;
+  status: AnalysisStatus;
+  candidateCount: number;
+  totalRepos: number;
+  completedCount: number;
+  failedCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface JobListResponse {
+  jobs: JobListItem[];
+  total: number;
+  page: number;
+  perPage: number;
+}
+
+export interface QueueStats {
+  waiting: number;
+  active: number;
+  delayed: number;
+  completed: number;
+  failed: number;
+}
+
+export async function startAnalysis(since?: string): Promise<{
   jobId: string;
   candidateCount: number;
 }> {
-  return apiFetch('/analysis/start', { method: 'POST' });
+  const url = since ? `/analysis/start?since=${encodeURIComponent(since)}` : '/analysis/start';
+  return apiFetch(url, { method: 'POST' });
 }
 
 export async function getJob(jobId: string): Promise<AnalysisJob> {
   return apiFetch<AnalysisJob>(`/analysis/${jobId}`);
+}
+
+export async function listJobs(
+  status?: string,
+  page = 1,
+  perPage = 20,
+): Promise<JobListResponse> {
+  const params = new URLSearchParams({ page: String(page), perPage: String(perPage) });
+  if (status) params.set('status', status);
+  return apiFetch<JobListResponse>(`/analysis?${params.toString()}`);
+}
+
+export async function cancelJob(jobId: string): Promise<{ cancelled: boolean }> {
+  return apiFetch(`/analysis/${jobId}/cancel`, { method: 'POST' });
+}
+
+export async function retryJob(jobId: string): Promise<{ jobId: string }> {
+  return apiFetch(`/analysis/${jobId}/retry`, { method: 'POST' });
+}
+
+export async function getQueueStats(): Promise<QueueStats> {
+  return apiFetch<QueueStats>('/analysis/queue-stats');
 }
 
 export async function runPass2(
