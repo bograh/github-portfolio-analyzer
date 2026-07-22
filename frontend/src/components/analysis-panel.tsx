@@ -17,6 +17,7 @@ import { PanelShell } from './panel-shell';
 import { StatTile } from './stat-tile';
 import { StatusBadge } from './status-badge';
 import { PhaseIndicator } from './phase-indicator';
+import { RepoIcon, CodeIcon, CheckIcon, XIcon, ClockIcon, ActivityIcon } from './icons';
 
 export interface AnalysisPanelProps {
   jobId: string | null;
@@ -148,7 +149,13 @@ export function AnalysisPanel({ jobId, onJobCompleted, onSelectJob }: AnalysisPa
   return (
     <PanelShell
       title="Analysis"
-      subtitle={jobId ? `Job ${jobId.slice(0, 8)}...` : 'No active job'}
+      headerRight={
+        jobId ? (
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-border px-3 py-1.5 text-xs text-muted">
+            Job {jobId.slice(0, 8)}...
+          </span>
+        ) : undefined
+      }
       loading={loading}
       error={error}
       empty={!jobId}
@@ -180,7 +187,7 @@ export function AnalysisPanel({ jobId, onJobCompleted, onSelectJob }: AnalysisPa
             {job.status === 'pass2_complete' && (
               <button
                 onClick={() => onSelectJob(job.id)}
-                className="rounded-lg bg-accent px-4 py-1.5 text-xs font-medium text-white hover:brightness-110 transition-colors"
+                className="rounded-full bg-accent px-4 py-1.5 text-xs font-medium text-white hover:brightness-110 transition-colors"
               >
                 View results
               </button>
@@ -192,21 +199,21 @@ export function AnalysisPanel({ jobId, onJobCompleted, onSelectJob }: AnalysisPa
           </div>
 
           <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <StatTile icon="R" label="Total repos" value={job.totalRepos} />
-            <StatTile icon="C" label="Candidates" value={job.candidateCount} />
-            <StatTile icon={'\u2713'} label="Completed" value={job.completedCount} />
-            <StatTile icon={'\u2717'} label="Failed" value={job.failedCount} />
+            <StatTile icon={<RepoIcon />} label="Total repos" value={job.totalRepos} />
+            <StatTile icon={<CodeIcon />} label="Candidates" value={job.candidateCount} />
+            <StatTile icon={<CheckIcon />} label="Completed" value={job.completedCount} />
+            <StatTile icon={<XIcon />} label="Failed" value={job.failedCount} />
           </div>
 
           {queueStats && (
-            <div className="rounded-xl border border-border bg-surface p-4">
+            <div className="rounded-2xl bg-surface p-4 shadow-sm dark:border dark:border-border dark:shadow-none">
               <h3 className="mb-3 text-sm font-medium text-muted">Queue stats</h3>
               <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-                <StatTile icon="W" label="Waiting" value={queueStats.waiting} />
-                <StatTile icon="A" label="Active" value={queueStats.active} />
-                <StatTile icon="D" label="Delayed" value={queueStats.delayed} />
-                <StatTile icon={'\u2713'} label="Done" value={queueStats.completed} />
-                <StatTile icon={'\u2717'} label="Failed" value={queueStats.failed} />
+                <StatTile icon={<ClockIcon />} label="Waiting" value={queueStats.waiting} />
+                <StatTile icon={<ActivityIcon />} label="Active" value={queueStats.active} />
+                <StatTile icon={<ClockIcon />} label="Delayed" value={queueStats.delayed} />
+                <StatTile icon={<CheckIcon />} label="Done" value={queueStats.completed} />
+                <StatTile icon={<XIcon />} label="Failed" value={queueStats.failed} />
               </div>
             </div>
           )}
@@ -218,13 +225,13 @@ export function AnalysisPanel({ jobId, onJobCompleted, onSelectJob }: AnalysisPa
                 <button
                   key={j.id}
                   onClick={() => onSelectJob(j.id)}
-                  className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm transition-colors hover:bg-border ${
-                    j.id === jobId ? 'bg-border' : ''
+                  className={`flex w-full items-center justify-between rounded-xl px-4 py-3 text-sm transition-colors hover:bg-border/60 ${
+                    j.id === jobId ? 'bg-border/60' : ''
                   }`}
                 >
                   <span className="text-muted">{j.id.slice(0, 8)}...</span>
                   <StatusBadge status={j.status} />
-                  <span className="text-xs text-muted">
+                  <span className="rounded-full bg-border px-2.5 py-0.5 text-xs text-muted">
                     {new Date(j.createdAt).toLocaleDateString()}
                   </span>
                 </button>
