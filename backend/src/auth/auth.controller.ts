@@ -6,6 +6,7 @@ import {
   Query,
   UseGuards,
   NotFoundException,
+  UnauthorizedException,
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -134,7 +135,7 @@ export class AuthController {
       },
     });
     if (!response.ok) {
-      throw new Error(`GitHub API error: ${response.status}`);
+      throw new UnauthorizedException(`GitHub API error: ${response.status}`);
     }
     return response.json() as Promise<GitHubUserResponse>;
   }
