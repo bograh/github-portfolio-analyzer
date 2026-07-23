@@ -12,6 +12,7 @@ const MAX_RATE_LIMIT_RETRIES = 2;
 interface ListReposOptions {
   page: number;
   perPage: number;
+  since?: string;
 }
 
 export interface TreeNode {
@@ -135,8 +136,8 @@ export class GithubService {
   async listRepos(
     accessToken: string,
     options: ListReposOptions,
-  ): Promise<{ repos: Partial<Repo>[]; hasMore: boolean }> {
-    const { page, perPage } = options;
+  ): Promise<{ repos: Partial<Repo>[]; hasMore: boolean; allBeforeSince: boolean }> {
+    const { page, perPage, since } = options;
     const perPageActual = Math.min(perPage, 100);
     const octokit = new Octokit({ auth: accessToken });
 
@@ -149,33 +150,54 @@ export class GithubService {
       }),
     );
 
+    const sinceDate = since ? new Date(since) : null;
     const repos = response.data;
     const hasMore = repos.length === perPageActual;
 
-    return {
-      repos: repos.map((repo) => ({
-        githubId: repo.id,
-        name: repo.name,
-        fullName: repo.full_name,
-        description: repo.description ?? undefined,
-        language: repo.language ?? undefined,
-        size: repo.size,
-        stargazersCount: repo.stargazers_count,
-        fork: repo.fork,
-        archived: repo.archived,
-        pushedAt: repo.pushed_at ? new Date(repo.pushed_at) : undefined,
-      })),
-      hasMore,
-    };
+    const mapped = repos.map((repo) => ({
+      githubId: repo.id,
+      name: repo.name,
+      fullName: repo.full_name,
+      description: repo.description ?? undefined,
+      language: repo.language ?? undefined,
+      size: repo.size,
+      stargazersCount: repo.stargazers_count,
+      fork: repo.fork,
+      archived: repo.archived,
+      pushedAt: repo.pushed_at ? new Date(repo.pushed_at) : undefined,
+    }));
+
+    if (!sinceDate) {
+      return { repos: mapped, hasMore, allBeforeSince: false };
+    }
+
+    const filtered = mapped.filter(
+      (repo) => repo.pushedAt && repo.pushedAt >= sinceDate,
+    );
+    const allBeforeSince =
+      filtered.length === 0 &&
+      mapped.length > 0 &&
+      mapped[mapped.length - 1].pushedAt !== undefined &&
+      mapped[mapped.length - 1].pushedAt! < sinceDate;
+
+    return { repos: filtered, hasMore: hasMore && !allBeforeSince, allBeforeSince };
   }
 
-  async fetchAndUpsertRepos(user: User, accessToken: string): Promise<Repo[]> {
+  async fetchAndUpsertRepos(
+    user: User,
+    accessToken: string,
+    since?: string,
+  ): Promise<Repo[]> {
     const allRepos: Repo[] = [];
     let page = 1;
     const perPage = 100;
 
     while (true) {
-      const { repos } = await this.listRepos(accessToken, { page, perPage });
+      const { repos } = await this.listRepos(accessToken, {
+        page,
+        perPage,
+        since,
+      });
       if (repos.length === 0) break;
 
       for (const repoData of repos) {

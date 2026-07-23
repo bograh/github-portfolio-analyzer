@@ -51,6 +51,7 @@ export class AnalysisService {
   async startAnalysis(
     user: User,
     accessToken: string,
+    since?: string,
   ): Promise<{ jobId: string; candidateCount: number }> {
     let job = this.jobRepo.create({
       userId: user.id,
@@ -59,7 +60,7 @@ export class AnalysisService {
     job = await this.jobRepo.save(job);
 
     try {
-      await this.githubService.fetchAndUpsertRepos(user, accessToken);
+      await this.githubService.fetchAndUpsertRepos(user, accessToken, since);
 
       const repos = await this.repoRepo.find({
         where: { ownerId: user.id },
@@ -414,6 +415,123 @@ export class AnalysisService {
       completedCount: job.completedCount,
       failedCount: job.failedCount,
       createdAt: job.createdAt,
+    };
+  }
+
+  async listJobs(
+    userId: string,
+    status?: string,
+    page = 1,
+    perPage = 20,
+  ): Promise<{
+    jobs: {
+      id: string;
+      status: string;
+      candidateCount: number;
+      totalRepos: number;
+      completedCount: number;
+      failedCount: number;
+      createdAt: Date;
+      updatedAt: Date;
+    }[];
+    total: number;
+    page: number;
+    perPage: number;
+  }> {
+    const where: Record<string, unknown> = { userId };
+    if (status) where['status'] = status;
+
+    const [jobs, total] = await this.jobRepo.findAndCount({
+      where: where as Record<string, string>,
+      order: { createdAt: 'DESC' },
+      skip: (page - 1) * perPage,
+      take: perPage,
+    });
+
+    return {
+      jobs: jobs.map((job) => ({
+        id: job.id,
+        status: job.status,
+        candidateCount: job.candidateCount,
+        totalRepos: job.totalRepos,
+        completedCount: job.completedCount,
+        failedCount: job.failedCount,
+        createdAt: job.createdAt,
+        updatedAt: job.updatedAt,
+      })),
+      total,
+      page,
+      perPage,
+    };
+  }
+
+  async cancelJob(jobId: string): Promise<void> {
+    const job = await this.jobRepo.findOne({ where: { id: jobId } });
+    if (!job) {
+      throw new NotFoundException('Analysis job not found');
+    }
+
+    if (
+      job.status === 'pass2_complete' ||
+      job.status === 'failed' ||
+      job.status === 'cancelled'
+    ) {
+      throw new BadRequestException(
+        `Cannot cancel a job with status "${job.status}"`,
+      );
+    }
+
+    const wasRunningPass2 = job.status === 'pass2_started';
+
+    job.status = 'cancelled';
+    await this.jobRepo.save(job);
+
+    if (wasRunningPass2) {
+      const pendingJobs = await this.pass2Queue.getJobs([
+        'waiting',
+        'delayed',
+        'prioritized',
+      ]);
+      const toRemove = pendingJobs.filter((j) => j.data.jobId === jobId);
+      await Promise.all(toRemove.map((j) => j.remove()));
+    }
+  }
+
+  async retryJob(jobId: string): Promise<{ jobId: string }> {
+    const job = await this.jobRepo.findOne({ where: { id: jobId } });
+    if (!job) {
+      throw new NotFoundException('Analysis job not found');
+    }
+
+    if (job.status !== 'failed' && job.status !== 'cancelled') {
+      throw new BadRequestException(
+        `Cannot retry a job with status "${job.status}". Only failed or cancelled jobs can be retried.`,
+      );
+    }
+
+    job.status = 'pass1_complete';
+    job.error = null;
+    job.completedCount = 0;
+    job.failedCount = 0;
+    await this.jobRepo.save(job);
+
+    return { jobId: job.id };
+  }
+
+  async getQueueStats(): Promise<{
+    waiting: number;
+    active: number;
+    delayed: number;
+    completed: number;
+    failed: number;
+  }> {
+    const counts = await this.pass2Queue.getJobCounts();
+    return {
+      waiting: counts.waiting,
+      active: counts.active,
+      delayed: counts.delayed,
+      completed: counts.completed,
+      failed: counts.failed,
     };
   }
 }

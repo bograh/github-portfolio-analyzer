@@ -1,7 +1,10 @@
 import { Processor, WorkerHost, OnWorkerEvent } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
 import { Job } from 'bullmq';
 import { AnalysisService } from '../analysis/analysis.service';
+import { AnalysisJob } from '../database/entities/analysis-job.entity';
 import { PASS2_QUEUE, type Pass2JobData } from '../analysis/pass2.constants';
 
 const CONCURRENCY = 3;
@@ -10,12 +13,22 @@ const CONCURRENCY = 3;
 export class AnalysisProcessor extends WorkerHost {
   private readonly logger = new Logger(AnalysisProcessor.name);
 
-  constructor(private readonly analysisService: AnalysisService) {
+  constructor(
+    private readonly analysisService: AnalysisService,
+    @InjectRepository(AnalysisJob)
+    private readonly jobRepo: Repository<AnalysisJob>,
+  ) {
     super();
   }
 
   async process(job: Job<Pass2JobData>): Promise<void> {
     const { jobId, repoId } = job.data;
+
+    const analysisJob = await this.jobRepo.findOne({ where: { id: jobId } });
+    if (!analysisJob || analysisJob.status === 'cancelled') {
+      return;
+    }
+
     await this.analysisService.processPass2Job(jobId, repoId);
   }
 

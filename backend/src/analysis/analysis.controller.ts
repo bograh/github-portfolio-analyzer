@@ -38,7 +38,10 @@ export class AnalysisController {
 
   @Post('start')
   @UseGuards(AuthGuard)
-  async startAnalysis(@Req() req: AuthenticatedRequest) {
+  async startAnalysis(
+    @Req() req: AuthenticatedRequest,
+    @Query('since') since?: string,
+  ) {
     const payload = req.user;
     const user = await this.userRepo.findOne({ where: { id: payload.sub } });
     if (!user) {
@@ -56,13 +59,48 @@ export class AnalysisController {
       connection.encryptedAccessToken,
     );
 
-    return this.analysisService.startAnalysis(user, accessToken);
+    return this.analysisService.startAnalysis(user, accessToken, since);
+  }
+
+  @Get()
+  @UseGuards(AuthGuard)
+  async listJobs(
+    @Req() req: AuthenticatedRequest,
+    @Query('status') status?: string,
+    @Query('page') page?: string,
+    @Query('perPage') perPage?: string,
+  ) {
+    return this.analysisService.listJobs(
+      req.user.sub,
+      status,
+      page ? parseInt(page, 10) : undefined,
+      perPage ? parseInt(perPage, 10) : undefined,
+    );
+  }
+
+  @Get('queue-stats')
+  @UseGuards(AuthGuard)
+  async queueStats() {
+    return this.analysisService.getQueueStats();
   }
 
   @Post(':jobId/run-pass-2')
   @UseGuards(AuthGuard)
   async runPass2(@Param('jobId') jobId: string) {
     return this.analysisService.runPass2(jobId);
+  }
+
+  @Post(':jobId/cancel')
+  @UseGuards(AuthGuard)
+  async cancelJob(@Param('jobId') jobId: string) {
+    await this.analysisService.cancelJob(jobId);
+    return { cancelled: true };
+  }
+
+  @Post(':jobId/retry')
+  @UseGuards(AuthGuard)
+  async retryJob(@Param('jobId') jobId: string) {
+    return this.analysisService.retryJob(jobId);
   }
 
   @Get(':jobId/results')

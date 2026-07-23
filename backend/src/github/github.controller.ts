@@ -34,11 +34,13 @@ export class GithubController {
     @Req() req: AuthenticatedRequest,
     @Query('page') page?: string,
     @Query('perPage') perPage?: string,
+    @Query('since') since?: string,
   ) {
     const accessToken = await this.resolveAccessToken(req);
     return this.githubService.listRepos(accessToken, {
       page: page ? parseInt(page, 10) : 1,
-      perPage: perPage ? parseInt(perPage, 10) : 30,
+      perPage: perPage ? parseInt(perPage, 10) : 100,
+      since,
     });
   }
 

@@ -11,11 +11,11 @@ import { User } from './user.entity';
 
 export type AnalysisStatus =
   | 'queued'
-  | 'pass1_started'
   | 'pass1_complete'
   | 'pass2_started'
   | 'pass2_complete'
-  | 'failed';
+  | 'failed'
+  | 'cancelled';
 
 @Entity('analysis_jobs')
 export class AnalysisJob {
