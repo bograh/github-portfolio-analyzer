@@ -47,7 +47,13 @@ export function PortfolioPanel({ jobId }: PortfolioPanelProps) {
   return (
     <PanelShell
       title="Portfolio"
-      subtitle={jobId ? `Job ${jobId.slice(0, 8)}...` : 'No portfolio'}
+      headerRight={
+        jobId ? (
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-border px-3 py-1.5 text-xs text-muted">
+            Job {jobId.slice(0, 8)}...
+          </span>
+        ) : undefined
+      }
       loading={loading}
       error={error}
       empty={items.length === 0}
@@ -57,7 +63,7 @@ export function PortfolioPanel({ jobId }: PortfolioPanelProps) {
       <div className="mb-6 flex gap-3">
         <a
           href={jobId ? exportUrl(jobId, 'markdown') : '#'}
-          className="rounded-lg border border-border bg-surface px-4 py-2 text-sm text-fg hover:bg-border transition-colors"
+          className="rounded-full border border-border bg-surface px-4 py-2 text-sm text-fg hover:bg-border transition-colors"
           target="_blank"
           rel="noopener noreferrer"
         >
@@ -65,7 +71,7 @@ export function PortfolioPanel({ jobId }: PortfolioPanelProps) {
         </a>
         <a
           href={jobId ? exportUrl(jobId, 'json') : '#'}
-          className="rounded-lg border border-border bg-surface px-4 py-2 text-sm text-fg hover:bg-border transition-colors"
+          className="rounded-full border border-border bg-surface px-4 py-2 text-sm text-fg hover:bg-border transition-colors"
           target="_blank"
           rel="noopener noreferrer"
         >
