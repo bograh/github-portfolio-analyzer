@@ -64,7 +64,13 @@ export function ResultsPanel({ jobId }: ResultsPanelProps) {
   return (
     <PanelShell
       title="Results"
-      subtitle={jobId ? `Job ${jobId.slice(0, 8)}...` : 'No results to show'}
+      headerRight={
+        jobId ? (
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-border px-3 py-1.5 text-xs text-muted">
+            Job {jobId.slice(0, 8)}...
+          </span>
+        ) : undefined
+      }
       loading={loading}
       error={error}
       empty={!jobId}
@@ -75,7 +81,7 @@ export function ResultsPanel({ jobId }: ResultsPanelProps) {
         <select
           value={sort}
           onChange={(e) => setSort(e.target.value as ResultsSort)}
-          className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-fg focus:border-accent focus:outline-none"
+          className="rounded-xl border border-border bg-surface px-3 py-2 text-sm text-fg focus:border-accent focus:outline-none"
         >
           <option value="compositeScore">Composite score</option>
           <option value="complexityScore">Complexity</option>
@@ -83,19 +89,19 @@ export function ResultsPanel({ jobId }: ResultsPanelProps) {
           <option value="name">Name</option>
         </select>
 
-        <div className="flex rounded-lg border border-border overflow-hidden">
+        <div className="flex items-center gap-1 rounded-full border border-border bg-surface p-1">
           <button
             onClick={() => setFilter('all')}
-            className={`px-3 py-2 text-sm transition-colors ${
-              filter === 'all' ? 'bg-accent/10 text-accent' : 'text-muted hover:bg-border'
+            className={`rounded-full px-3 py-1.5 text-sm transition-colors ${
+              filter === 'all' ? 'bg-accent text-white' : 'text-muted hover:text-fg'
             }`}
           >
             All
           </button>
           <button
             onClick={() => setFilter('top10')}
-            className={`px-3 py-2 text-sm transition-colors ${
-              filter === 'top10' ? 'bg-accent/10 text-accent' : 'text-muted hover:bg-border'
+            className={`rounded-full px-3 py-1.5 text-sm transition-colors ${
+              filter === 'top10' ? 'bg-accent text-white' : 'text-muted hover:text-fg'
             }`}
           >
             Top 10
