@@ -74,4 +74,24 @@ describe('GithubController', () => {
     });
     expect(JSON.stringify(result)).not.toContain('decrypted-token');
   });
+
+  it('uses OAuth repo scope without requiring a GitHub App installation', async () => {
+    userRepo.findOne.mockResolvedValue({ id: 'user-1' });
+    connectionRepo.findOne.mockResolvedValue({
+      encryptedAccessToken: 'encrypted',
+      scopes: ['repo', 'user'],
+    });
+    authService.decryptToken.mockReturnValue('decrypted-token');
+    const request = {
+      user: { sub: 'user-1', username: 'octocat' },
+    } as AuthenticatedRequest;
+
+    const result = await controller.access(request);
+
+    expect(result).toEqual({
+      selection: 'all',
+      installationUrl: null,
+    });
+    expect(githubService.getInstallationAccess).not.toHaveBeenCalled();
+  });
 });

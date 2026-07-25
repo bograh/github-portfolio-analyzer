@@ -188,7 +188,9 @@ export function RepositoriesPanel({
               rel="noopener noreferrer"
               className="mt-2 inline-flex text-xs font-semibold text-accent hover:underline"
             >
-              Change GitHub access
+              {access.selection === 'missing'
+                ? 'Install GitHub App'
+                : 'Change GitHub access'}
             </a>
           )}
         </div>

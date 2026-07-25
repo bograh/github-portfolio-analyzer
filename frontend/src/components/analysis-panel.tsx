@@ -144,12 +144,6 @@ export function AnalysisPanel({
     return () => window.clearInterval(timer);
   }, [isRunning]);
 
-  useEffect(() => {
-    if (selectedJob?.status === 'pass2_complete') {
-      onViewResults(selectedJob.id);
-    }
-  }, [onViewResults, selectedJob?.id, selectedJob?.status]);
-
   async function handleCancel() {
     if (!selectedJob) return;
     setCancelling(true);

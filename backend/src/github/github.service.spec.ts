@@ -191,6 +191,10 @@ describe('GithubService', () => {
     it.each([
       [[{ repository_selection: 'all' }], 'all'],
       [[{ repository_selection: 'selected' }], 'selected'],
+      [
+        [{ repository_selection: 'all' }, { repository_selection: 'selected' }],
+        'selected',
+      ],
       [[], 'missing'],
     ] as const)(
       'maps installations %p to %s access',

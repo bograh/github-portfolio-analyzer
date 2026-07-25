@@ -54,11 +54,29 @@ export class GithubController {
   @Get('access')
   @UseGuards(AuthGuard)
   async access(@Req() req: AuthenticatedRequest) {
-    const accessToken = await this.resolveAccessToken(req);
+    const connection = await this.resolveConnection(req);
+    const scopes = (connection.scopes ?? []).map((scope) => scope.trim());
+    if (scopes.includes('repo')) {
+      return {
+        selection: 'all' as const,
+        installationUrl: null,
+      };
+    }
+
+    const accessToken = this.authService.decryptToken(
+      connection.encryptedAccessToken,
+    );
     return this.githubService.getInstallationAccess(accessToken);
   }
 
   private async resolveAccessToken(req: AuthenticatedRequest): Promise<string> {
+    const connection = await this.resolveConnection(req);
+    return this.authService.decryptToken(connection.encryptedAccessToken);
+  }
+
+  private async resolveConnection(
+    req: AuthenticatedRequest,
+  ): Promise<GithubConnection> {
     const user = await this.userRepo.findOne({
       where: { id: req.user.sub },
     });
@@ -73,6 +91,6 @@ export class GithubController {
       throw new NotFoundException('No GitHub connection found');
     }
 
-    return this.authService.decryptToken(connection.encryptedAccessToken);
+    return connection;
   }
 }

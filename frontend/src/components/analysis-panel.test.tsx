@@ -1,9 +1,21 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
-import type { JobListItem } from '@/lib/api';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  getJob,
+  type AnalysisJob,
+  type JobListItem,
+} from '@/lib/api';
 import { AnalysisPanel } from './analysis-panel';
 import { ToastProvider } from './toast';
+
+vi.mock('@/lib/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/api')>();
+  return {
+    ...actual,
+    getJob: vi.fn(),
+  };
+});
 
 const completedJob: JobListItem = {
   id: 'completed-job',
@@ -27,6 +39,10 @@ const activeJob: JobListItem = {
 };
 
 describe('AnalysisPanel history', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
   it('keeps history visible without a selected job and opens completed results', async () => {
     const user = userEvent.setup();
     const onViewResults = vi.fn();
@@ -73,6 +89,29 @@ describe('AnalysisPanel history', () => {
     );
 
     expect(onSelectJob).toHaveBeenCalledWith('active-job');
+    expect(onViewResults).not.toHaveBeenCalled();
+  });
+
+  it('shows a selected completed analysis without automatically opening results', async () => {
+    const onViewResults = vi.fn();
+    vi.mocked(getJob).mockResolvedValue(completedJob as AnalysisJob);
+
+    render(
+      <ToastProvider>
+        <AnalysisPanel
+          jobId={completedJob.id}
+          jobs={[completedJob]}
+          onSelectJob={vi.fn()}
+          onViewResults={onViewResults}
+          onHistoryChange={vi.fn()}
+        />
+      </ToastProvider>,
+    );
+
+    expect(
+      await screen.findByRole('button', { name: 'View results' }),
+    ).toBeVisible();
+    await waitFor(() => expect(getJob).toHaveBeenCalledWith(completedJob.id));
     expect(onViewResults).not.toHaveBeenCalled();
   });
 });

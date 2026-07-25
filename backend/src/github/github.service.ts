@@ -214,11 +214,12 @@ export class GithubService {
     );
 
     return {
-      selection: selections.includes('all')
-        ? 'all'
-        : selections.length > 0
-          ? 'selected'
-          : 'missing',
+      selection:
+        selections.length === 0
+          ? 'missing'
+          : selections.every((selection) => selection === 'all')
+            ? 'all'
+            : 'selected',
       installationUrl:
         this.config.get<string>('GITHUB_APP_INSTALL_URL') ?? null,
     };

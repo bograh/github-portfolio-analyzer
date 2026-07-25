@@ -128,6 +128,23 @@ describe('RepositoriesPanel', () => {
     expect(screen.getByRole('button', { name: 'Analyze repos' })).toBeDisabled();
   });
 
+  it('offers to install a missing GitHub App', async () => {
+    vi.mocked(getGithubAccess).mockResolvedValue({
+      selection: 'missing',
+      installationUrl:
+        'https://github.com/apps/portfolioanalyzer/installations/new',
+    });
+
+    renderPanel();
+
+    expect(
+      await screen.findByRole('link', { name: /install github app/i }),
+    ).toHaveAttribute(
+      'href',
+      'https://github.com/apps/portfolioanalyzer/installations/new',
+    );
+  });
+
   it('loads every repository page before deriving languages', async () => {
     vi.mocked(listRepos)
       .mockResolvedValueOnce({
