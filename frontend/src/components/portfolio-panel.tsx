@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
-import { getPortfolio, togglePin, exportUrl, type PortfolioItem } from '@/lib/api';
+import { useEffect, useState } from 'react';
+import { getPortfolio, togglePin, type PortfolioItem } from '@/lib/api';
 import { useToast } from './toast';
 import { PanelShell } from './panel-shell';
 import { PortfolioCard } from './portfolio-card';
@@ -13,34 +13,43 @@ export interface PortfolioPanelProps {
 export function PortfolioPanel({ jobId }: PortfolioPanelProps) {
   const { notify } = useToast();
   const [items, setItems] = useState<PortfolioItem[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loadedJobId, setLoadedJobId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-
-  const fetchPortfolio = useCallback(async () => {
-    if (!jobId) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await getPortfolio(jobId);
-      setItems(data);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Failed to load portfolio');
-    } finally {
-      setLoading(false);
-    }
-  }, [jobId]);
+  const loading = jobId !== null && loadedJobId !== jobId && error === null;
 
   useEffect(() => {
-    fetchPortfolio();
-  }, [fetchPortfolio]);
+    if (!jobId) return;
+    let cancelled = false;
+    void getPortfolio(jobId)
+      .then((data) => {
+        if (cancelled) return;
+        setItems(data);
+        setLoadedJobId(jobId);
+        setError(null);
+      })
+      .catch((caught: unknown) => {
+        if (cancelled) return;
+        setLoadedJobId(jobId);
+        setError(
+          caught instanceof Error
+            ? caught.message
+            : 'Failed to load portfolio',
+        );
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [jobId]);
 
   async function handleRemove(item: PortfolioItem) {
     if (!jobId) return;
     try {
       await togglePin(jobId, item.id);
-      setItems((prev) => prev.filter((i) => i.id !== item.id));
-    } catch (err: unknown) {
-      notify(err instanceof Error ? err.message : 'Failed to remove');
+      setItems((previous) =>
+        previous.filter((candidate) => candidate.id !== item.id),
+      );
+    } catch (caught: unknown) {
+      notify(caught instanceof Error ? caught.message : 'Failed to remove');
     }
   }
 
@@ -56,28 +65,17 @@ export function PortfolioPanel({ jobId }: PortfolioPanelProps) {
       }
       loading={loading}
       error={error}
-      empty={items.length === 0}
-      emptyMessage="No repos pinned yet. Go to Results and pin some!"
-      onRetry={fetchPortfolio}
+      empty={!jobId || items.length === 0}
+      emptyMessage={
+        jobId
+          ? 'No repos pinned yet. Go to Results and pin some!'
+          : 'Choose an analysis before building a portfolio.'
+      }
     >
-      <div className="mb-6 flex gap-3">
-        <a
-          href={jobId ? exportUrl(jobId, 'markdown') : '#'}
-          className="rounded-full border border-border bg-surface px-4 py-2 text-sm text-fg hover:bg-border transition-colors"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          Export Markdown
-        </a>
-        <a
-          href={jobId ? exportUrl(jobId, 'json') : '#'}
-          className="rounded-full border border-border bg-surface px-4 py-2 text-sm text-fg hover:bg-border transition-colors"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          Export JSON
-        </a>
-      </div>
+      <p className="mb-6 rounded-xl border border-border bg-surface px-4 py-3 text-xs text-muted">
+        Complete exports are available in Results. This view contains only the
+        repositories pinned for your portfolio.
+      </p>
 
       <div className="grid gap-4 lg:grid-cols-2">
         {items.map((item) => (
