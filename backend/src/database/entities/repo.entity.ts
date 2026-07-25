@@ -6,15 +6,17 @@ import {
   UpdateDateColumn,
   ManyToOne,
   JoinColumn,
+  Index,
 } from 'typeorm';
 import { User } from './user.entity';
 
+@Index('UQ_repos_owner_github', ['ownerId', 'githubId'], { unique: true })
 @Entity('repos')
 export class Repo {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
 
-  @Column({ type: 'int', unique: true })
+  @Column({ type: 'int' })
   githubId!: number;
 
   @Column()
@@ -43,6 +45,9 @@ export class Repo {
 
   @Column({ default: false })
   private!: boolean;
+
+  @Column({ default: true })
+  available!: boolean;
 
   @Column({ type: 'timestamptz', nullable: true })
   pushedAt!: Date;

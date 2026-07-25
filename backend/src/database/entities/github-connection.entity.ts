@@ -19,6 +19,12 @@ export class GithubConnection {
   @Column({ type: 'simple-array', nullable: true })
   scopes!: string[];
 
+  @Column({ type: 'timestamptz', nullable: true })
+  lastRepoSyncAt!: Date | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  repoSyncStartedAt!: Date | null;
+
   @CreateDateColumn()
   installedAt!: Date;
 

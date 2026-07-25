@@ -38,6 +38,9 @@ export class AnalysisJob {
   @Column({ type: 'simple-json', default: '[]' })
   selectedLanguages!: Array<string | null>;
 
+  @Column({ type: 'date', nullable: true })
+  selectedSince!: string | null;
+
   @Column({ type: 'int', default: 0 })
   candidateCount!: number;
 
