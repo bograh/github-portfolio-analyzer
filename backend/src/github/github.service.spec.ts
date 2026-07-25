@@ -204,8 +204,7 @@ describe('GithubService', () => {
           service.getInstallationAccess('mock-token'),
         ).resolves.toEqual({
           selection,
-          installationUrl:
-            'https://github.com/apps/example/installations/new',
+          installationUrl: 'https://github.com/apps/example/installations/new',
         });
       },
     );

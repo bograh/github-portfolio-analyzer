@@ -82,6 +82,7 @@ function renderPanel(onAnalysisStarted = vi.fn()) {
 
 describe('RepositoriesPanel', () => {
   beforeEach(() => {
+    vi.clearAllMocks();
     vi.mocked(listRepos).mockResolvedValue({ repos, hasMore: false });
     vi.mocked(getGithubAccess).mockResolvedValue({
       selection: 'selected',
@@ -125,5 +126,32 @@ describe('RepositoriesPanel', () => {
     await user.click(screen.getByRole('button', { name: 'Clear languages' }));
 
     expect(screen.getByRole('button', { name: 'Analyze repos' })).toBeDisabled();
+  });
+
+  it('loads every repository page before deriving languages', async () => {
+    vi.mocked(listRepos)
+      .mockResolvedValueOnce({
+        repos: [repos[1]],
+        hasMore: true,
+      })
+      .mockResolvedValueOnce({
+        repos: [
+          {
+            ...repos[0],
+            githubId: 4,
+            name: 'rust',
+            fullName: 'octocat/rust',
+            language: 'Rust',
+          },
+        ],
+        hasMore: false,
+      });
+    renderPanel();
+
+    expect(
+      await screen.findByRole('checkbox', { name: 'Rust' }),
+    ).toBeChecked();
+    expect(listRepos).toHaveBeenNthCalledWith(1, 1, 100, undefined);
+    expect(listRepos).toHaveBeenNthCalledWith(2, 2, 100, undefined);
   });
 });

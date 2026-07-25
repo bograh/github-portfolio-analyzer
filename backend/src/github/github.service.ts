@@ -108,7 +108,8 @@ export class GithubService {
       try {
         return await fn();
       } catch (caught) {
-        const error = caught instanceof Error ? caught : new Error(String(caught));
+        const error =
+          caught instanceof Error ? caught : new Error(String(caught));
         const waitMs = this.rateLimitWaitMs(error);
         if (waitMs === null || attempt >= MAX_RATE_LIMIT_RETRIES) {
           throw error;
@@ -143,7 +144,11 @@ export class GithubService {
   async listRepos(
     accessToken: string,
     options: ListReposOptions,
-  ): Promise<{ repos: Partial<Repo>[]; hasMore: boolean; allBeforeSince: boolean }> {
+  ): Promise<{
+    repos: Partial<Repo>[];
+    hasMore: boolean;
+    allBeforeSince: boolean;
+  }> {
     const { page, perPage, since } = options;
     const perPageActual = Math.min(perPage, 100);
     const octokit = new Octokit({ auth: accessToken });
@@ -190,7 +195,11 @@ export class GithubService {
       mapped[mapped.length - 1].pushedAt !== undefined &&
       mapped[mapped.length - 1].pushedAt! < sinceDate;
 
-    return { repos: filtered, hasMore: hasMore && !allBeforeSince, allBeforeSince };
+    return {
+      repos: filtered,
+      hasMore: hasMore && !allBeforeSince,
+      allBeforeSince,
+    };
   }
 
   async getInstallationAccess(

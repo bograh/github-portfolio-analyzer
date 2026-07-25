@@ -1,8 +1,6 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-export class AddAnalysisAccessFields1785000000000
-  implements MigrationInterface
-{
+export class AddAnalysisAccessFields1785000000000 implements MigrationInterface {
   name = 'AddAnalysisAccessFields1785000000000';
 
   async up(queryRunner: QueryRunner): Promise<void> {

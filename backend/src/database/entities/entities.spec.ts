@@ -2,7 +2,7 @@ import { getMetadataArgsStorage } from 'typeorm';
 import { AnalysisJob } from './analysis-job.entity';
 import { Repo } from './repo.entity';
 
-function columnNames(target: Function): string[] {
+function columnNames(target: object): string[] {
   return getMetadataArgsStorage()
     .columns.filter((column) => column.target === target)
     .map((column) => column.propertyName);

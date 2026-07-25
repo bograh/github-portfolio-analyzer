@@ -46,6 +46,18 @@ function messageFor(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
 }
 
+async function listEveryRepo(since?: string): Promise<Repo[]> {
+  const repos: Repo[] = [];
+  let page = 1;
+
+  while (true) {
+    const result = await listRepos(page, 100, since);
+    repos.push(...result.repos);
+    if (!result.hasMore) return repos;
+    page += 1;
+  }
+}
+
 export function RepositoriesPanel({
   onAnalysisStarted,
   selectedJobId,
@@ -78,11 +90,11 @@ export function RepositoriesPanel({
 
   useEffect(() => {
     let cancelled = false;
-    void Promise.all([listRepos(1, 100), getGithubAccess()])
-      .then(([repoData, accessData]) => {
+    void Promise.all([listEveryRepo(), getGithubAccess()])
+      .then(([allRepos, accessData]) => {
         if (cancelled) return;
-        setRepos(repoData.repos);
-        setSelectedLanguages(new Set(languagesFor(repoData.repos)));
+        setRepos(allRepos);
+        setSelectedLanguages(new Set(languagesFor(allRepos)));
         setAccess(accessData);
         setReferenceTime(Date.now());
         setError(null);
@@ -104,10 +116,10 @@ export function RepositoriesPanel({
   function handleFilter() {
     setLoading(true);
     setError(null);
-    void listRepos(1, 100, since || undefined)
-      .then((data) => {
-        setRepos(data.repos);
-        setSelectedLanguages(new Set(languagesFor(data.repos)));
+    void listEveryRepo(since || undefined)
+      .then((allRepos) => {
+        setRepos(allRepos);
+        setSelectedLanguages(new Set(languagesFor(allRepos)));
         setReferenceTime(Date.now());
       })
       .catch((caught: unknown) => {
