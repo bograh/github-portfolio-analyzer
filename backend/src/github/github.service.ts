@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Octokit } from 'octokit';
@@ -30,6 +31,11 @@ export interface RepoContents {
   readme: string | null;
   manifestFiles: RepoFile[];
   sampledSourceFiles: RepoFile[];
+}
+
+export interface InstallationAccess {
+  selection: 'all' | 'selected' | 'missing';
+  installationUrl: string | null;
 }
 
 // Manifest / config files that describe a project's stack and dependencies.
@@ -89,6 +95,7 @@ export class GithubService {
   constructor(
     @InjectRepository(Repo)
     private readonly repoRepo: Repository<Repo>,
+    private readonly config: ConfigService,
   ) {}
 
   /**
@@ -147,6 +154,8 @@ export class GithubService {
         page,
         sort: 'pushed',
         direction: 'desc',
+        visibility: 'all',
+        affiliation: 'owner,collaborator,organization_member',
       }),
     );
 
@@ -164,6 +173,7 @@ export class GithubService {
       stargazersCount: repo.stargazers_count,
       fork: repo.fork,
       archived: repo.archived,
+      private: repo.private,
       pushedAt: repo.pushed_at ? new Date(repo.pushed_at) : undefined,
     }));
 
@@ -181,6 +191,28 @@ export class GithubService {
       mapped[mapped.length - 1].pushedAt! < sinceDate;
 
     return { repos: filtered, hasMore: hasMore && !allBeforeSince, allBeforeSince };
+  }
+
+  async getInstallationAccess(
+    accessToken: string,
+  ): Promise<InstallationAccess> {
+    const octokit = new Octokit({ auth: accessToken });
+    const response = await this.withRateLimitRetry(() =>
+      octokit.request('GET /user/installations', { per_page: 100 }),
+    );
+    const selections = response.data.installations.map(
+      (installation) => installation.repository_selection,
+    );
+
+    return {
+      selection: selections.includes('all')
+        ? 'all'
+        : selections.length > 0
+          ? 'selected'
+          : 'missing',
+      installationUrl:
+        this.config.get<string>('GITHUB_APP_INSTALL_URL') ?? null,
+    };
   }
 
   async fetchAndUpsertRepos(

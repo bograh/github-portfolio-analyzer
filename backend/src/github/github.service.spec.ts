@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { ConfigService } from '@nestjs/config';
 import { Octokit } from 'octokit';
 import { GithubService } from './github.service';
 import { Repo } from '../database/entities/repo.entity';
@@ -31,6 +32,16 @@ describe('GithubService', () => {
       providers: [
         GithubService,
         {
+          provide: ConfigService,
+          useValue: {
+            get: jest.fn((key: string) =>
+              key === 'GITHUB_APP_INSTALL_URL'
+                ? 'https://github.com/apps/example/installations/new'
+                : undefined,
+            ),
+          },
+        },
+        {
           provide: getRepositoryToken(Repo),
           useValue: mockRepo,
         },
@@ -57,6 +68,7 @@ describe('GithubService', () => {
           stargazers_count: 5,
           fork: false,
           archived: false,
+          private: true,
           pushed_at: '2025-01-01T00:00:00Z',
           owner: { id: 123, login: 'testuser' },
         },
@@ -78,12 +90,15 @@ describe('GithubService', () => {
         githubId: 1,
         name: 'test-repo',
         fullName: 'user/test-repo',
+        private: true,
       });
       expect(mockRequest).toHaveBeenCalledWith('GET /user/repos', {
         per_page: 30,
         page: 1,
         sort: 'pushed',
         direction: 'desc',
+        visibility: 'all',
+        affiliation: 'owner,collaborator,organization_member',
       });
     });
   });
@@ -128,5 +143,71 @@ describe('GithubService', () => {
       expect(Array.isArray(result)).toBe(true);
       expect(result.length).toBeGreaterThan(0);
     });
+
+    it('continues until GitHub returns a short page', async () => {
+      const pageOne = Array.from({ length: 100 }, (_, index) => ({
+        id: index + 1,
+        name: `repo-${index + 1}`,
+        full_name: `user/repo-${index + 1}`,
+        description: null,
+        language: 'TypeScript',
+        size: 10,
+        stargazers_count: 0,
+        fork: false,
+        archived: false,
+        private: index % 2 === 0,
+        pushed_at: '2025-01-01T00:00:00Z',
+      }));
+      const pageTwo = [
+        {
+          ...pageOne[0],
+          id: 101,
+          name: 'repo-101',
+          full_name: 'user/repo-101',
+        },
+      ];
+      mockRequest
+        .mockResolvedValueOnce({ data: pageOne, headers: {} })
+        .mockResolvedValueOnce({ data: pageTwo, headers: {} });
+      mockRepo.findOne!.mockResolvedValue(null);
+      mockRepo.create!.mockImplementation(
+        (data: Partial<Repo>) => data as Repo,
+      );
+      mockRepo.save!.mockImplementation((repo: Repo) =>
+        Promise.resolve({ ...repo, id: `db-${repo.githubId}` }),
+      );
+
+      const result = await service.fetchAndUpsertRepos(
+        { id: 'user-1' } as User,
+        'mock-token',
+      );
+
+      expect(result).toHaveLength(101);
+      expect(mockRequest).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('getInstallationAccess', () => {
+    it.each([
+      [[{ repository_selection: 'all' }], 'all'],
+      [[{ repository_selection: 'selected' }], 'selected'],
+      [[], 'missing'],
+    ] as const)(
+      'maps installations %p to %s access',
+      async (installations, selection) => {
+        mockRequest.mockResolvedValue({
+          data: { installations },
+          headers: {},
+        });
+
+        await expect(
+          service.getInstallationAccess('mock-token'),
+        ).resolves.toEqual({
+          selection,
+          installationUrl:
+            'https://github.com/apps/example/installations/new',
+        });
+      },
+    );
   });
 });

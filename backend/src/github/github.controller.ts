@@ -51,6 +51,13 @@ export class GithubController {
     return this.rateLimitService.checkLimit(accessToken);
   }
 
+  @Get('access')
+  @UseGuards(AuthGuard)
+  async access(@Req() req: AuthenticatedRequest) {
+    const accessToken = await this.resolveAccessToken(req);
+    return this.githubService.getInstallationAccess(accessToken);
+  }
+
   private async resolveAccessToken(req: AuthenticatedRequest): Promise<string> {
     const user = await this.userRepo.findOne({
       where: { id: req.user.sub },

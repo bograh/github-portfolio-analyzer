@@ -1,0 +1,77 @@
+jest.mock('octokit', () => ({
+  Octokit: jest.fn(),
+}));
+
+import { Test, TestingModule } from '@nestjs/testing';
+import { getRepositoryToken } from '@nestjs/typeorm';
+import { GithubController } from './github.controller';
+import { GithubService } from './github.service';
+import { RateLimitService } from './rate-limit.service';
+import { AuthService } from '../auth/auth.service';
+import { AuthGuard } from '../auth/auth.guard';
+import { GithubConnection } from '../database/entities/github-connection.entity';
+import { User } from '../database/entities/user.entity';
+import type { AuthenticatedRequest } from '../auth/types';
+
+describe('GithubController', () => {
+  let controller: GithubController;
+  const githubService = {
+    getInstallationAccess: jest.fn(),
+  };
+  const authService = {
+    decryptToken: jest.fn(),
+  };
+  const connectionRepo = {
+    findOne: jest.fn(),
+  };
+  const userRepo = {
+    findOne: jest.fn(),
+  };
+
+  beforeEach(async () => {
+    const module: TestingModule = await Test.createTestingModule({
+      controllers: [GithubController],
+      providers: [
+        { provide: GithubService, useValue: githubService },
+        { provide: RateLimitService, useValue: {} },
+        { provide: AuthService, useValue: authService },
+        {
+          provide: getRepositoryToken(GithubConnection),
+          useValue: connectionRepo,
+        },
+        { provide: getRepositoryToken(User), useValue: userRepo },
+      ],
+    })
+      .overrideGuard(AuthGuard)
+      .useValue({ canActivate: () => true })
+      .compile();
+    controller = module.get(GithubController);
+    jest.clearAllMocks();
+  });
+
+  it('returns installation access without exposing the token', async () => {
+    userRepo.findOne.mockResolvedValue({ id: 'user-1' });
+    connectionRepo.findOne.mockResolvedValue({
+      encryptedAccessToken: 'encrypted',
+    });
+    authService.decryptToken.mockReturnValue('decrypted-token');
+    githubService.getInstallationAccess.mockResolvedValue({
+      selection: 'selected',
+      installationUrl: 'https://github.com/apps/example/installations/new',
+    });
+    const request = {
+      user: { sub: 'user-1', username: 'octocat' },
+    } as AuthenticatedRequest;
+
+    const result = await controller.access(request);
+
+    expect(githubService.getInstallationAccess).toHaveBeenCalledWith(
+      'decrypted-token',
+    );
+    expect(result).toEqual({
+      selection: 'selected',
+      installationUrl: 'https://github.com/apps/example/installations/new',
+    });
+    expect(JSON.stringify(result)).not.toContain('decrypted-token');
+  });
+});
