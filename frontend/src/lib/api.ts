@@ -33,6 +33,7 @@ export interface Repo {
   stargazersCount: number;
   fork: boolean;
   archived: boolean;
+  private: boolean;
   pushedAt: string | null;
 }
 
@@ -75,7 +76,9 @@ export interface AnalysisJob {
   totalRepos: number;
   completedCount: number;
   failedCount: number;
+  selectedLanguages: LanguageFilter[];
   createdAt: string;
+  updatedAt: string;
 }
 
 export interface JobListItem {
@@ -85,6 +88,7 @@ export interface JobListItem {
   totalRepos: number;
   completedCount: number;
   failedCount: number;
+  selectedLanguages: LanguageFilter[];
   createdAt: string;
   updatedAt: string;
 }
@@ -104,12 +108,30 @@ export interface QueueStats {
   failed: number;
 }
 
-export async function startAnalysis(since?: string): Promise<{
+export type LanguageFilter = string | null;
+
+export interface GithubAccess {
+  selection: 'all' | 'selected' | 'missing';
+  installationUrl: string | null;
+}
+
+export interface StartAnalysisInput {
+  since?: string;
+  languages: LanguageFilter[];
+}
+
+export async function getGithubAccess(): Promise<GithubAccess> {
+  return apiFetch<GithubAccess>('/github/access');
+}
+
+export async function startAnalysis(input: StartAnalysisInput): Promise<{
   jobId: string;
   candidateCount: number;
 }> {
-  const url = since ? `/analysis/start?since=${encodeURIComponent(since)}` : '/analysis/start';
-  return apiFetch(url, { method: 'POST' });
+  return apiFetch('/analysis/start', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
 }
 
 export async function getJob(jobId: string): Promise<AnalysisJob> {
