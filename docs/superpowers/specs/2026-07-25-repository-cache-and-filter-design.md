@@ -67,13 +67,18 @@ Repository rows are cached per application user. Replace the global unique
 constraint on `Repo.githubId` with a composite unique constraint on
 `(ownerId, githubId)`.
 
+Add an `available` boolean to repository rows, defaulting to `true`. Cached
+reads and new analyses include only available rows.
+
 This is required because two connected users may both access the same
 organization repository. A refresh for one user must never transfer ownership
 of, overwrite, or delete another user's cached row.
 
 Existing rows retain their current owner during migration. All repository
 reads, upserts, filtering, reconciliation, and analysis queries must include
-the authenticated user's ID.
+the authenticated user's ID. Repositories no longer returned by GitHub are
+marked unavailable instead of physically deleted because `repo_analyses`
+references them; historical Results and exports must remain intact.
 
 ### Analysis filter snapshot
 
@@ -123,7 +128,8 @@ The refresh operation:
 4. Reconciles the user's cache in a database transaction:
    - insert new repositories;
    - update existing repositories;
-   - delete rows no longer returned for that user.
+   - mark returned repositories available;
+   - mark rows no longer returned for that user unavailable.
 5. Sets `lastRepoSyncAt`, clears `repoSyncStartedAt`, and returns the new count
    and sync timestamp.
 
@@ -131,9 +137,9 @@ If another refresh is active, return a conflict response that the frontend
 treats as "refresh already in progress." The frontend then reloads cache state
 rather than issuing parallel GitHub requests.
 
-An empty GitHub response is a valid successful reconciliation and clears that
-user's cached repository rows. A GitHub error is not treated as an empty
-response and must not delete cached rows.
+An empty GitHub response is a valid successful reconciliation and marks all of
+that user's cached repository rows unavailable. A GitHub error is not treated
+as an empty response and must not change availability.
 
 ### Automatic refresh
 
@@ -241,7 +247,7 @@ languages are included so "all" retains its meaning.
 
 - Never log or return access tokens.
 - Every cached repository and connection query is user-scoped.
-- Refresh reconciliation is transactional and cannot delete another user's
+- Refresh reconciliation is transactional and cannot alter another user's
   rows.
 - A failed upstream request preserves cached rows.
 - A stale cache is clearly labeled but remains usable.
@@ -259,7 +265,8 @@ languages are included so "all" retains its meaning.
 - A fresh cache is not marked stale.
 - Explicit refresh fetches all GitHub pages.
 - Refresh upserts new and changed rows.
-- Refresh deletes only missing rows belonging to the current user.
+- Refresh marks only missing rows belonging to the current user unavailable.
+- Historical analyses remain readable after a repository becomes unavailable.
 - Shared GitHub repository IDs remain isolated by user.
 - Failed refresh preserves existing rows and successful-sync metadata.
 - Concurrent refresh claims do not duplicate upstream work.
