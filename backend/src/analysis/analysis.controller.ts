@@ -127,12 +127,7 @@ export class AnalysisController {
     @Query('sort') sort?: ResultsSort,
     @Query('filter') filter?: ResultsFilter,
   ) {
-    return this.analysisService.getResults(
-      jobId,
-      req.user.sub,
-      sort,
-      filter,
-    );
+    return this.analysisService.getResults(jobId, req.user.sub, sort, filter);
   }
 
   @Patch(':jobId/pin/:repoAnalysisId')
@@ -161,24 +156,17 @@ export class AnalysisController {
 
   @Get(':jobId/export')
   @UseGuards(AuthGuard)
-  async exportPortfolio(
+  async exportAnalysis(
     @Req() req: AuthenticatedRequest,
     @Param('jobId') jobId: string,
     @Res() res: Response,
     @Query('format') format?: ExportFormat,
   ) {
-    const { contentType, body } = await this.analysisService.exportPortfolio(
-      jobId,
-      req.user.sub,
-      format,
-    );
-    const ext = format === 'json' ? 'json' : 'md';
+    const { contentType, filename, body } =
+      await this.analysisService.exportAnalysis(jobId, req.user.sub, format);
     res
       .setHeader('Content-Type', contentType)
-      .setHeader(
-        'Content-Disposition',
-        `attachment; filename="portfolio-${jobId}.${ext}"`,
-      )
+      .setHeader('Content-Disposition', `attachment; filename="${filename}"`)
       .send(body);
   }
 

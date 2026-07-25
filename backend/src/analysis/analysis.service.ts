@@ -356,10 +356,7 @@ export class AnalysisService {
   }
 
   /** Return the pinned analyses for a job, highest composite score first. */
-  async getPortfolio(
-    jobId: string,
-    userId: string,
-  ): Promise<RepoAnalysis[]> {
+  async getPortfolio(jobId: string, userId: string): Promise<RepoAnalysis[]> {
     await this.findOwnedJob(jobId, userId);
     return this.analysisRepo.find({
       where: { jobId, pinned: true },
@@ -368,67 +365,144 @@ export class AnalysisService {
     });
   }
 
-  /** Export the pinned portfolio as Markdown or JSON. */
-  async exportPortfolio(
+  /** Export every persisted repository analysis for a completed job. */
+  async exportAnalysis(
     jobId: string,
     userId: string,
     format: ExportFormat = 'markdown',
-  ): Promise<{ contentType: string; body: string }> {
-    const pinned = await this.getPortfolio(jobId, userId);
+  ): Promise<{ contentType: string; filename: string; body: string }> {
+    const job = await this.findOwnedJob(jobId, userId);
+    if (job.status !== 'pass2_complete') {
+      throw new BadRequestException(
+        `Analysis is not complete (current status: ${job.status})`,
+      );
+    }
+
+    const analyses = await this.analysisRepo.find({
+      where: { jobId },
+      relations: { repo: true },
+    });
+    const ranked = this.sortRanked(
+      this.scoringService.rank(
+        analyses,
+        analyses.map((analysis) => analysis.repo),
+      ),
+      'compositeScore',
+    );
+    await Promise.all(
+      ranked.map((item) =>
+        this.analysisRepo.update(item.analysis.id, {
+          compositeScore: item.compositeScore,
+        }),
+      ),
+    );
+
+    const exportView = {
+      schemaVersion: 1,
+      job: {
+        id: job.id,
+        createdAt: job.createdAt.toISOString(),
+        status: job.status,
+        selectedLanguages: job.selectedLanguages ?? [],
+        totalRepos: job.totalRepos,
+        candidateCount: job.candidateCount,
+        completedCount: job.completedCount,
+        failedCount: job.failedCount,
+      },
+      repositories: ranked.map(
+        ({ rank, compositeScore, repo, analysis, aiBreakdown }) => ({
+          rank,
+          name: repo.name,
+          fullName: repo.fullName,
+          url: `https://github.com/${repo.fullName}`,
+          private: repo.private,
+          language: repo.language,
+          pinned: analysis.pinned,
+          compositeScore,
+          complexityScore: aiBreakdown.complexityScore,
+          resumeReadinessScore: aiBreakdown.resumeReadinessScore,
+          purpose: analysis.purpose,
+          summary: analysis.summary,
+          techStack: analysis.techStack,
+          architecturalPatterns: analysis.architecturalPatterns,
+          completeness: analysis.completeness,
+          notableQualities: analysis.notableQualities,
+          resumeBullet: analysis.resumeBullet,
+        }),
+      ),
+    };
+    const date = job.createdAt.toISOString().slice(0, 10);
+    const extension = format === 'json' ? 'json' : 'md';
+    const filename = `github-portfolio-analysis-${date}-${job.id.slice(0, 8)}.${extension}`;
 
     if (format === 'json') {
       return {
         contentType: 'application/json',
-        body: JSON.stringify(
-          pinned.map((a) => ({
-            name: a.repo.name,
-            fullName: a.repo.fullName,
-            summary: a.summary,
-            techStack: a.techStack,
-            resumeBullet: a.resumeBullet,
-            compositeScore: a.compositeScore,
-          })),
-          null,
-          2,
-        ),
+        filename,
+        body: JSON.stringify(exportView, null, 2),
       };
     }
 
-    return { contentType: 'text/markdown', body: this.toMarkdown(pinned) };
-  }
+    const languageLabel = exportView.job.selectedLanguages.length
+      ? exportView.job.selectedLanguages
+          .map((language) => language ?? 'Unknown')
+          .join(', ')
+      : 'Not recorded';
+    const lines = [
+      '# GitHub Portfolio Analysis',
+      '',
+      `- **Job:** ${job.id}`,
+      `- **Created:** ${exportView.job.createdAt}`,
+      `- **Status:** ${job.status}`,
+      `- **Languages:** ${languageLabel}`,
+      `- **Repositories:** ${job.totalRepos}`,
+      `- **Candidates:** ${job.candidateCount}`,
+      `- **Completed:** ${job.completedCount}`,
+      `- **Failed:** ${job.failedCount}`,
+      '',
+    ];
 
-  private toMarkdown(pinned: RepoAnalysis[]): string {
-    const lines: string[] = ['# Portfolio', ''];
-    if (pinned.length === 0) {
-      lines.push('_No repositories pinned._');
-      return lines.join('\n');
-    }
-
-    for (const a of pinned) {
+    for (const repo of exportView.repositories) {
       lines.push(
-        `## ${a.repo.name}`,
+        `## ${repo.rank}. ${repo.name}`,
         '',
-        `[${a.repo.fullName}](https://github.com/${a.repo.fullName})`,
+        `[${repo.fullName}](${repo.url})`,
         '',
-        a.summary ?? a.purpose ?? '',
+        `- **Visibility:** ${repo.private ? 'Private' : 'Public'}`,
+        `- **Language:** ${repo.language ?? 'Unknown'}`,
+        `- **Composite score:** ${Math.round(repo.compositeScore * 100)}/100`,
+        `- **Complexity:** ${Math.round(repo.complexityScore * 100)}/100`,
+        `- **Resume readiness:** ${Math.round(repo.resumeReadinessScore * 100)}/100`,
+        `- **Pinned:** ${repo.pinned ? 'Yes' : 'No'}`,
+        '',
+        `**Purpose:** ${repo.purpose}`,
+        '',
+        `**Summary:** ${repo.summary ?? ''}`,
+        '',
+        `**Tech stack:** ${repo.techStack.join(', ') || 'Not identified'}`,
+        '',
+        `**Architectural patterns:** ${repo.architecturalPatterns ?? 'Not identified'}`,
+        '',
+        `**Completeness:** ${repo.completeness ?? 'Not assessed'}`,
+        '',
+        `**Notable qualities:** ${repo.notableQualities.join(', ') || 'None recorded'}`,
+        '',
+        `**Resume bullet:** ${repo.resumeBullet ?? 'Not generated'}`,
         '',
       );
-      if (a.techStack.length > 0) {
-        lines.push(`**Tech stack:** ${a.techStack.join(', ')}`, '');
-      }
-      if (a.resumeBullet) {
-        lines.push(`- ${a.resumeBullet}`, '');
-      }
-      lines.push(
-        `**Composite score:** ${Math.round(a.compositeScore * 100)}/100`,
-        '',
-      );
     }
 
-    return lines.join('\n');
+    return {
+      contentType: 'text/markdown',
+      filename,
+      body: lines.join('\n'),
+    };
   }
 
-  async getJob(jobId: string, userId: string): Promise<{
+  async getJob(
+    jobId: string,
+    userId: string,
+  ): Promise<{
     id: string;
     status: string;
     candidateCount: number;
@@ -436,6 +510,8 @@ export class AnalysisService {
     completedCount: number;
     failedCount: number;
     createdAt: Date;
+    updatedAt: Date;
+    selectedLanguages: Array<string | null>;
   }> {
     const job = await this.findOwnedJob(jobId, userId);
     return {
@@ -446,6 +522,8 @@ export class AnalysisService {
       completedCount: job.completedCount,
       failedCount: job.failedCount,
       createdAt: job.createdAt,
+      updatedAt: job.updatedAt,
+      selectedLanguages: job.selectedLanguages ?? [],
     };
   }
 
@@ -464,6 +542,7 @@ export class AnalysisService {
       failedCount: number;
       createdAt: Date;
       updatedAt: Date;
+      selectedLanguages: Array<string | null>;
     }[];
     total: number;
     page: number;
@@ -489,6 +568,7 @@ export class AnalysisService {
         failedCount: job.failedCount,
         createdAt: job.createdAt,
         updatedAt: job.updatedAt,
+        selectedLanguages: job.selectedLanguages ?? [],
       })),
       total,
       page,
@@ -525,10 +605,7 @@ export class AnalysisService {
     }
   }
 
-  async retryJob(
-    jobId: string,
-    userId: string,
-  ): Promise<{ jobId: string }> {
+  async retryJob(jobId: string, userId: string): Promise<{ jobId: string }> {
     const job = await this.findOwnedJob(jobId, userId);
 
     if (job.status !== 'failed' && job.status !== 'cancelled') {

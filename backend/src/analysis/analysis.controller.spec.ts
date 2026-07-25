@@ -23,7 +23,7 @@ describe('AnalysisController', () => {
     getResults: jest.fn(),
     togglePin: jest.fn(),
     getPortfolio: jest.fn(),
-    exportPortfolio: jest.fn(),
+    exportAnalysis: jest.fn(),
     getJob: jest.fn(),
   };
   const authService = {
@@ -89,11 +89,15 @@ describe('AnalysisController', () => {
     analysisService.cancelJob.mockResolvedValue(undefined);
     analysisService.retryJob.mockResolvedValue({});
     analysisService.getResults.mockResolvedValue({});
-    analysisService.togglePin.mockResolvedValue({ id: 'analysis-1', pinned: true });
+    analysisService.togglePin.mockResolvedValue({
+      id: 'analysis-1',
+      pinned: true,
+    });
     analysisService.getPortfolio.mockResolvedValue([]);
     analysisService.getJob.mockResolvedValue({ id: 'job-1' });
-    analysisService.exportPortfolio.mockResolvedValue({
+    analysisService.exportAnalysis.mockResolvedValue({
       contentType: 'application/json',
+      filename: 'analysis.json',
       body: '{}',
     });
     const response = {
@@ -108,7 +112,7 @@ describe('AnalysisController', () => {
     await controller.togglePin(request, 'job-1', 'analysis-1');
     await controller.getPortfolio(request, 'job-1');
     await controller.getJob(request, 'job-1');
-    await controller.exportPortfolio(request, 'job-1', response, 'json');
+    await controller.exportAnalysis(request, 'job-1', response, 'json');
 
     expect(analysisService.runPass2).toHaveBeenCalledWith('job-1', 'user-1');
     expect(analysisService.cancelJob).toHaveBeenCalledWith('job-1', 'user-1');
@@ -129,7 +133,7 @@ describe('AnalysisController', () => {
       'user-1',
     );
     expect(analysisService.getJob).toHaveBeenCalledWith('job-1', 'user-1');
-    expect(analysisService.exportPortfolio).toHaveBeenCalledWith(
+    expect(analysisService.exportAnalysis).toHaveBeenCalledWith(
       'job-1',
       'user-1',
       'json',

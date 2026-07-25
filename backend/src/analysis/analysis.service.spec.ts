@@ -42,6 +42,7 @@ describe('AnalysisService', () => {
       create: jest.fn(),
       save: jest.fn(),
       findOne: jest.fn(),
+      findAndCount: jest.fn(),
       increment: jest.fn(),
     };
 
@@ -78,6 +79,7 @@ describe('AnalysisService', () => {
 
     mockScoringService = {
       scoreHeuristic: jest.fn(),
+      rank: jest.fn(),
     };
 
     mockLlmService = {
@@ -218,11 +220,9 @@ describe('AnalysisService', () => {
         },
       );
 
-      const result = await service.startAnalysis(
-        user,
-        'mock-access-token',
-        [null],
-      );
+      const result = await service.startAnalysis(user, 'mock-access-token', [
+        null,
+      ]);
 
       expect(mockJobRepo.create).toHaveBeenCalledWith({
         userId: 'user-1',
@@ -302,8 +302,8 @@ describe('AnalysisService', () => {
         { id: 'go', language: 'Go' },
         { id: 'unknown', language: null },
       ] as Repo[];
-      mockJobRepo.create!.mockImplementation(
-        (value: Partial<AnalysisJob>) => Object.assign(job, value),
+      mockJobRepo.create!.mockImplementation((value: Partial<AnalysisJob>) =>
+        Object.assign(job, value),
       );
       mockJobRepo.save!.mockImplementation((value: Partial<AnalysisJob>) =>
         Promise.resolve(value),
@@ -316,11 +316,10 @@ describe('AnalysisService', () => {
         totalScore: 1,
       });
 
-      const result = await service.startAnalysis(
-        user,
-        'token',
-        ['TypeScript', null],
-      );
+      const result = await service.startAnalysis(user, 'token', [
+        'TypeScript',
+        null,
+      ]);
 
       expect(result.candidateCount).toBe(2);
       expect(mockScoringService.scoreHeuristic).toHaveBeenCalledTimes(2);
@@ -535,52 +534,117 @@ describe('AnalysisService', () => {
     });
   });
 
-  describe('exportPortfolio', () => {
-    it('renders pinned repos as Markdown', async () => {
-      mockJobRepo.findOne!.mockResolvedValue({ id: 'job-1' });
-      mockRepoAnalysisRepo.find!.mockResolvedValue([
-        {
-          repo: { name: 'alpha', fullName: 'user/alpha' },
-          summary: 'A neat tool.',
-          purpose: 'purpose',
-          techStack: ['TypeScript', 'NestJS'],
-          resumeBullet: 'Built alpha.',
-          compositeScore: 0.82,
+  describe('exportAnalysis', () => {
+    const createdAt = new Date('2026-07-25T12:00:00Z');
+    const job = {
+      id: 'job-12345678',
+      userId: 'user-1',
+      status: 'pass2_complete',
+      selectedLanguages: ['TypeScript', null],
+      totalRepos: 2,
+      candidateCount: 2,
+      completedCount: 2,
+      failedCount: 0,
+      createdAt,
+    } as AnalysisJob;
+    const repo = {
+      id: 'repo-1',
+      name: 'alpha',
+      fullName: 'user/alpha',
+      private: true,
+      language: 'TypeScript',
+    } as Repo;
+    const analysis = {
+      id: 'analysis-1',
+      repoId: repo.id,
+      jobId: job.id,
+      repo,
+      purpose: 'Analyze portfolios',
+      summary: 'A complete analyzer.',
+      techStack: ['TypeScript', 'NestJS'],
+      architecturalPatterns: 'Modular services',
+      completeness: 'Production ready',
+      notableQualities: ['Tests', 'Queue workers'],
+      resumeBullet: 'Built alpha.',
+      pinned: false,
+      complexityScore: 0.7,
+      resumeReadinessScore: 0.9,
+      compositeScore: 0.82,
+      rawAiResponse: { privateSource: 'must not export' },
+    } as RepoAnalysis;
+    const ranked = [
+      {
+        rank: 1,
+        compositeScore: 0.82,
+        repo,
+        analysis,
+        heuristicsBreakdown: {
+          recencyScore: 1,
+          substanceScore: 1,
+          readmeScore: 1,
+          totalScore: 1,
         },
-      ]);
+        aiBreakdown: {
+          complexityScore: 0.7,
+          resumeReadinessScore: 0.9,
+          aiScore: 0.8,
+        },
+      },
+    ];
 
-      const { contentType, body } = await service.exportPortfolio(
-        'job-1',
-        'user-1',
-        'markdown',
-      );
-      expect(contentType).toBe('text/markdown');
-      expect(body).toContain('## alpha');
-      expect(body).toContain('Built alpha.');
-      expect(body).toContain('TypeScript, NestJS');
-      expect(body).toContain('82/100');
+    beforeEach(() => {
+      mockJobRepo.findOne!.mockResolvedValue(job);
+      mockRepoAnalysisRepo.find!.mockResolvedValue([analysis]);
+      mockScoringService.rank!.mockReturnValue(ranked);
+      mockRepoAnalysisRepo.update!.mockResolvedValue(undefined);
     });
 
-    it('renders JSON when requested', async () => {
-      mockJobRepo.findOne!.mockResolvedValue({ id: 'job-1' });
-      mockRepoAnalysisRepo.find!.mockResolvedValue([
-        {
-          repo: { name: 'alpha', fullName: 'user/alpha' },
-          summary: 'A neat tool.',
-          techStack: ['TypeScript'],
-          resumeBullet: 'Built alpha.',
-          compositeScore: 0.82,
-        },
-      ]);
+    it('exports every persisted analysis as versioned JSON', async () => {
+      const result = await service.exportAnalysis(job.id, 'user-1', 'json');
+      const parsed = JSON.parse(result.body) as {
+        schemaVersion: number;
+        job: { selectedLanguages: Array<string | null> };
+        repositories: Array<Record<string, unknown>>;
+      };
 
-      const { contentType, body } = await service.exportPortfolio(
-        'job-1',
-        'user-1',
-        'json',
+      expect(result.contentType).toBe('application/json');
+      expect(result.filename).toBe(
+        'github-portfolio-analysis-2026-07-25-job-1234.json',
       );
-      expect(contentType).toBe('application/json');
-      const parsed = JSON.parse(body) as { name: string }[];
-      expect(parsed[0].name).toBe('alpha');
+      expect(parsed.schemaVersion).toBe(1);
+      expect(parsed.job.selectedLanguages).toEqual(['TypeScript', null]);
+      expect(parsed.repositories).toHaveLength(1);
+      expect(parsed.repositories[0]).toMatchObject({
+        name: 'alpha',
+        private: true,
+        rank: 1,
+        resumeBullet: 'Built alpha.',
+      });
+      expect(parsed.repositories[0].rawAiResponse).toBeUndefined();
+    });
+
+    it('exports complete Markdown fields', async () => {
+      const result = await service.exportAnalysis(job.id, 'user-1', 'markdown');
+
+      expect(result.contentType).toBe('text/markdown');
+      expect(result.body).toContain('# GitHub Portfolio Analysis');
+      expect(result.body).toContain('TypeScript, Unknown');
+      expect(result.body).toContain('## 1. alpha');
+      expect(result.body).toContain('Private');
+      expect(result.body).toContain('Modular services');
+      expect(result.body).toContain('Queue workers');
+      expect(result.body).toContain('Built alpha.');
+    });
+
+    it('rejects export before pass 2 completes', async () => {
+      mockJobRepo.findOne!.mockResolvedValue({
+        ...job,
+        status: 'pass2_started',
+      });
+
+      await expect(
+        service.exportAnalysis(job.id, 'user-1', 'json'),
+      ).rejects.toThrow('Analysis is not complete');
     });
   });
 
@@ -598,6 +662,7 @@ describe('AnalysisService', () => {
         error: null,
         createdAt: new Date('2025-01-01'),
         updatedAt: new Date('2025-01-02'),
+        selectedLanguages: ['TypeScript'],
       };
 
       mockJobRepo.findOne!.mockResolvedValue(mockJob);
@@ -612,33 +677,66 @@ describe('AnalysisService', () => {
         completedCount: 0,
         failedCount: 0,
         createdAt: mockJob.createdAt,
+        updatedAt: mockJob.updatedAt,
+        selectedLanguages: ['TypeScript'],
       });
     });
 
     it('should reject a non-existent job', async () => {
       mockJobRepo.findOne!.mockResolvedValue(null);
 
-      await expect(
-        service.getJob('non-existent', 'user-1'),
-      ).rejects.toThrow('Analysis job not found');
+      await expect(service.getJob('non-existent', 'user-1')).rejects.toThrow(
+        'Analysis job not found',
+      );
+    });
+  });
+
+  describe('listJobs', () => {
+    it('returns newest-first history with saved language filters', async () => {
+      const createdAt = new Date('2026-07-25T10:00:00Z');
+      const updatedAt = new Date('2026-07-25T11:00:00Z');
+      mockJobRepo.findAndCount!.mockResolvedValue([
+        [
+          {
+            id: 'job-1',
+            status: 'pass2_complete',
+            candidateCount: 2,
+            totalRepos: 3,
+            completedCount: 2,
+            failedCount: 0,
+            selectedLanguages: ['TypeScript', null],
+            createdAt,
+            updatedAt,
+          },
+        ],
+        1,
+      ]);
+
+      const result = await service.listJobs('user-1');
+
+      expect(mockJobRepo.findAndCount).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { userId: 'user-1' },
+          order: { createdAt: 'DESC' },
+        }),
+      );
+      expect(result.jobs[0]).toMatchObject({
+        id: 'job-1',
+        selectedLanguages: ['TypeScript', null],
+        updatedAt,
+      });
     });
   });
 
   describe('job ownership', () => {
     it.each([
       ['runPass2', () => service.runPass2('job-1', 'user-1')],
-      [
-        'getResults',
-        () => service.getResults('job-1', 'user-1'),
-      ],
-      [
-        'togglePin',
-        () => service.togglePin('job-1', 'user-1', 'analysis-1'),
-      ],
+      ['getResults', () => service.getResults('job-1', 'user-1')],
+      ['togglePin', () => service.togglePin('job-1', 'user-1', 'analysis-1')],
       ['getPortfolio', () => service.getPortfolio('job-1', 'user-1')],
       [
-        'exportPortfolio',
-        () => service.exportPortfolio('job-1', 'user-1', 'markdown'),
+        'exportAnalysis',
+        () => service.exportAnalysis('job-1', 'user-1', 'markdown'),
       ],
       ['getJob', () => service.getJob('job-1', 'user-1')],
       ['cancelJob', () => service.cancelJob('job-1', 'user-1')],
