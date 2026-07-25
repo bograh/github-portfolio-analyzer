@@ -51,20 +51,34 @@ export class AnalysisService {
   async startAnalysis(
     user: User,
     accessToken: string,
+    languages: Array<string | null>,
     since?: string,
   ): Promise<{ jobId: string; candidateCount: number }> {
     let job = this.jobRepo.create({
       userId: user.id,
       status: 'queued',
+      selectedLanguages: languages,
     });
     job = await this.jobRepo.save(job);
 
     try {
-      await this.githubService.fetchAndUpsertRepos(user, accessToken, since);
-
-      const repos = await this.repoRepo.find({
-        where: { ownerId: user.id },
-      });
+      const refreshedRepos = await this.githubService.fetchAndUpsertRepos(
+        user,
+        accessToken,
+        since,
+      );
+      const repos = refreshedRepos.filter((repo) =>
+        languages.some((language) =>
+          language === null
+            ? repo.language == null
+            : repo.language === language,
+        ),
+      );
+      if (repos.length === 0) {
+        throw new BadRequestException(
+          'No repositories match the selected languages',
+        );
+      }
 
       const scored = repos
         .map((repo) => {

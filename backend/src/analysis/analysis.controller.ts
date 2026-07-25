@@ -1,5 +1,6 @@
 import {
   Controller,
+  Body,
   Post,
   Patch,
   Get,
@@ -24,6 +25,7 @@ import { AuthService } from '../auth/auth.service';
 import { GithubConnection } from '../database/entities/github-connection.entity';
 import { User } from '../database/entities/user.entity';
 import type { AuthenticatedRequest } from '../auth/types';
+import { StartAnalysisDto } from './dto/start-analysis.dto';
 
 @Controller('analysis')
 export class AnalysisController {
@@ -40,7 +42,7 @@ export class AnalysisController {
   @UseGuards(AuthGuard)
   async startAnalysis(
     @Req() req: AuthenticatedRequest,
-    @Query('since') since?: string,
+    @Body() body: StartAnalysisDto,
   ) {
     const payload = req.user;
     const user = await this.userRepo.findOne({ where: { id: payload.sub } });
@@ -59,7 +61,12 @@ export class AnalysisController {
       connection.encryptedAccessToken,
     );
 
-    return this.analysisService.startAnalysis(user, accessToken, since);
+    return this.analysisService.startAnalysis(
+      user,
+      accessToken,
+      body.languages,
+      body.since,
+    );
   }
 
   @Get()

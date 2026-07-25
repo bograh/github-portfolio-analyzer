@@ -11,6 +11,7 @@ import { AnalysisJob } from '../database/entities/analysis-job.entity';
 import { Repo } from '../database/entities/repo.entity';
 import { RepoAnalysis } from '../database/entities/repo-analysis.entity';
 import { GithubConnection } from '../database/entities/github-connection.entity';
+import { User } from '../database/entities/user.entity';
 import { GithubService } from '../github/github.service';
 import { ScoringService } from '../scoring/scoring.service';
 import { LlmService } from './llm.service';
@@ -217,19 +218,22 @@ describe('AnalysisService', () => {
         },
       );
 
-      const result = await service.startAnalysis(user, 'mock-access-token');
+      const result = await service.startAnalysis(
+        user,
+        'mock-access-token',
+        [null],
+      );
 
       expect(mockJobRepo.create).toHaveBeenCalledWith({
         userId: 'user-1',
         status: 'queued',
+        selectedLanguages: [null],
       });
       expect(mockGithubService.fetchAndUpsertRepos).toHaveBeenCalledWith(
         user,
         'mock-access-token',
+        undefined,
       );
-      expect(mockRepoRepo.find).toHaveBeenCalledWith({
-        where: { ownerId: 'user-1' },
-      });
       expect(mockScoringService.scoreHeuristic).toHaveBeenCalledTimes(3);
 
       expect(result).toHaveProperty('jobId', 'job-1');
@@ -272,11 +276,79 @@ describe('AnalysisService', () => {
       );
 
       await expect(
-        service.startAnalysis(user, 'mock-access-token'),
+        service.startAnalysis(user, 'mock-access-token', [null]),
       ).rejects.toThrow('GitHub API error');
 
       expect(lastSavedJob.status).toBe('failed');
       expect(lastSavedJob.error).toBe('GitHub API error');
+    });
+
+    it('filters refreshed repositories by selected languages before scoring', async () => {
+      const user = {
+        id: 'user-1',
+        githubId: 123,
+        username: 'testuser',
+        avatarUrl: '',
+        createdAt: new Date(),
+      };
+      const job = {
+        id: 'job-1',
+        userId: user.id,
+        status: 'queued',
+        selectedLanguages: [],
+      } as Partial<AnalysisJob>;
+      const repos = [
+        { id: 'ts', language: 'TypeScript' },
+        { id: 'go', language: 'Go' },
+        { id: 'unknown', language: null },
+      ] as Repo[];
+      mockJobRepo.create!.mockImplementation(
+        (value: Partial<AnalysisJob>) => Object.assign(job, value),
+      );
+      mockJobRepo.save!.mockImplementation((value: Partial<AnalysisJob>) =>
+        Promise.resolve(value),
+      );
+      mockGithubService.fetchAndUpsertRepos!.mockResolvedValue(repos);
+      mockScoringService.scoreHeuristic!.mockReturnValue({
+        recencyScore: 1,
+        substanceScore: 1,
+        readmeScore: 1,
+        totalScore: 1,
+      });
+
+      const result = await service.startAnalysis(
+        user,
+        'token',
+        ['TypeScript', null],
+      );
+
+      expect(result.candidateCount).toBe(2);
+      expect(mockScoringService.scoreHeuristic).toHaveBeenCalledTimes(2);
+      expect(mockScoringService.scoreHeuristic).toHaveBeenCalledWith(repos[0]);
+      expect(mockScoringService.scoreHeuristic).toHaveBeenCalledWith(repos[2]);
+      expect(job.selectedLanguages).toEqual(['TypeScript', null]);
+      expect(job.totalRepos).toBe(2);
+    });
+
+    it('fails clearly when no repositories match the selected languages', async () => {
+      const user = { id: 'user-1' } as User;
+      const job = {
+        id: 'job-1',
+        userId: user.id,
+        status: 'queued',
+      } as Partial<AnalysisJob>;
+      mockJobRepo.create!.mockReturnValue(job);
+      mockJobRepo.save!.mockImplementation((value: Partial<AnalysisJob>) =>
+        Promise.resolve(value),
+      );
+      mockGithubService.fetchAndUpsertRepos!.mockResolvedValue([
+        { id: 'go', language: 'Go' } as Repo,
+      ]);
+
+      await expect(
+        service.startAnalysis(user, 'token', ['TypeScript']),
+      ).rejects.toThrow('No repositories match the selected languages');
+      expect(mockQueue.addBulk).not.toHaveBeenCalled();
     });
   });
 
