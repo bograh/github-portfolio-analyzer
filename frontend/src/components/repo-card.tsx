@@ -38,6 +38,15 @@ export function RepoCard({ repo }: RepoCardProps) {
           <p className="truncate text-xs text-muted">{repo.fullName}</p>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
+          <span
+            className={`rounded-full px-2 py-0.5 text-[10px] ${
+              repo.private
+                ? 'bg-warning/10 text-warning'
+                : 'bg-success/10 text-success'
+            }`}
+          >
+            {repo.private ? 'Private' : 'Public'}
+          </span>
           {repo.fork && (
             <span className="rounded-full bg-muted/10 px-2 py-0.5 text-[10px] text-muted">
               fork
