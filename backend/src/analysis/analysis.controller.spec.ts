@@ -11,11 +11,20 @@ import { AuthGuard } from '../auth/auth.guard';
 import { GithubConnection } from '../database/entities/github-connection.entity';
 import { User } from '../database/entities/user.entity';
 import type { AuthenticatedRequest } from '../auth/types';
+import type { Response } from 'express';
 
 describe('AnalysisController', () => {
   let controller: AnalysisController;
   const analysisService = {
     startAnalysis: jest.fn(),
+    runPass2: jest.fn(),
+    cancelJob: jest.fn(),
+    retryJob: jest.fn(),
+    getResults: jest.fn(),
+    togglePin: jest.fn(),
+    getPortfolio: jest.fn(),
+    exportPortfolio: jest.fn(),
+    getJob: jest.fn(),
   };
   const authService = {
     decryptToken: jest.fn(),
@@ -72,6 +81,58 @@ describe('AnalysisController', () => {
       'token',
       ['TypeScript', null],
       '2026-01-01',
+    );
+  });
+
+  it('passes the authenticated user to every job-specific operation', async () => {
+    analysisService.runPass2.mockResolvedValue({});
+    analysisService.cancelJob.mockResolvedValue(undefined);
+    analysisService.retryJob.mockResolvedValue({});
+    analysisService.getResults.mockResolvedValue({});
+    analysisService.togglePin.mockResolvedValue({ id: 'analysis-1', pinned: true });
+    analysisService.getPortfolio.mockResolvedValue([]);
+    analysisService.getJob.mockResolvedValue({ id: 'job-1' });
+    analysisService.exportPortfolio.mockResolvedValue({
+      contentType: 'application/json',
+      body: '{}',
+    });
+    const response = {
+      setHeader: jest.fn().mockReturnThis(),
+      send: jest.fn().mockReturnThis(),
+    } as unknown as Response;
+
+    await controller.runPass2(request, 'job-1');
+    await controller.cancelJob(request, 'job-1');
+    await controller.retryJob(request, 'job-1');
+    await controller.getResults(request, 'job-1');
+    await controller.togglePin(request, 'job-1', 'analysis-1');
+    await controller.getPortfolio(request, 'job-1');
+    await controller.getJob(request, 'job-1');
+    await controller.exportPortfolio(request, 'job-1', response, 'json');
+
+    expect(analysisService.runPass2).toHaveBeenCalledWith('job-1', 'user-1');
+    expect(analysisService.cancelJob).toHaveBeenCalledWith('job-1', 'user-1');
+    expect(analysisService.retryJob).toHaveBeenCalledWith('job-1', 'user-1');
+    expect(analysisService.getResults).toHaveBeenCalledWith(
+      'job-1',
+      'user-1',
+      undefined,
+      undefined,
+    );
+    expect(analysisService.togglePin).toHaveBeenCalledWith(
+      'job-1',
+      'user-1',
+      'analysis-1',
+    );
+    expect(analysisService.getPortfolio).toHaveBeenCalledWith(
+      'job-1',
+      'user-1',
+    );
+    expect(analysisService.getJob).toHaveBeenCalledWith('job-1', 'user-1');
+    expect(analysisService.exportPortfolio).toHaveBeenCalledWith(
+      'job-1',
+      'user-1',
+      'json',
     );
   });
 });

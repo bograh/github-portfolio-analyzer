@@ -426,7 +426,7 @@ describe('AnalysisService', () => {
         return Promise.resolve(j);
       });
 
-      const result = await service.runPass2('job-1');
+      const result = await service.runPass2('job-1', 'user-1');
 
       expect(lastSavedJob.status).toBe('pass2_started');
       expect(mockQueue.addBulk).toHaveBeenCalledTimes(1);
@@ -499,7 +499,8 @@ describe('AnalysisService', () => {
         (a: Partial<RepoAnalysis>) => Promise.resolve(a),
       );
 
-      const result = await service.togglePin('job-1', 'ra-1');
+      mockJobRepo.findOne!.mockResolvedValue({ id: 'job-1' });
+      const result = await service.togglePin('job-1', 'user-1', 'ra-1');
       expect(result.pinned).toBe(true);
     });
 
@@ -511,9 +512,10 @@ describe('AnalysisService', () => {
       });
       mockRepoAnalysisRepo.count!.mockResolvedValue(6);
 
-      await expect(service.togglePin('job-1', 'ra-1')).rejects.toThrow(
-        'Cannot pin more than 6',
-      );
+      mockJobRepo.findOne!.mockResolvedValue({ id: 'job-1' });
+      await expect(
+        service.togglePin('job-1', 'user-1', 'ra-1'),
+      ).rejects.toThrow('Cannot pin more than 6');
     });
 
     it('always allows unpinning', async () => {
@@ -526,7 +528,8 @@ describe('AnalysisService', () => {
         (a: Partial<RepoAnalysis>) => Promise.resolve(a),
       );
 
-      const result = await service.togglePin('job-1', 'ra-1');
+      mockJobRepo.findOne!.mockResolvedValue({ id: 'job-1' });
+      const result = await service.togglePin('job-1', 'user-1', 'ra-1');
       expect(result.pinned).toBe(false);
       expect(mockRepoAnalysisRepo.count).not.toHaveBeenCalled();
     });
@@ -534,6 +537,7 @@ describe('AnalysisService', () => {
 
   describe('exportPortfolio', () => {
     it('renders pinned repos as Markdown', async () => {
+      mockJobRepo.findOne!.mockResolvedValue({ id: 'job-1' });
       mockRepoAnalysisRepo.find!.mockResolvedValue([
         {
           repo: { name: 'alpha', fullName: 'user/alpha' },
@@ -547,6 +551,7 @@ describe('AnalysisService', () => {
 
       const { contentType, body } = await service.exportPortfolio(
         'job-1',
+        'user-1',
         'markdown',
       );
       expect(contentType).toBe('text/markdown');
@@ -557,6 +562,7 @@ describe('AnalysisService', () => {
     });
 
     it('renders JSON when requested', async () => {
+      mockJobRepo.findOne!.mockResolvedValue({ id: 'job-1' });
       mockRepoAnalysisRepo.find!.mockResolvedValue([
         {
           repo: { name: 'alpha', fullName: 'user/alpha' },
@@ -569,6 +575,7 @@ describe('AnalysisService', () => {
 
       const { contentType, body } = await service.exportPortfolio(
         'job-1',
+        'user-1',
         'json',
       );
       expect(contentType).toBe('application/json');
@@ -595,7 +602,7 @@ describe('AnalysisService', () => {
 
       mockJobRepo.findOne!.mockResolvedValue(mockJob);
 
-      const result = await service.getJob('job-1');
+      const result = await service.getJob('job-1', 'user-1');
 
       expect(result).toEqual({
         id: 'job-1',
@@ -608,11 +615,41 @@ describe('AnalysisService', () => {
       });
     });
 
-    it('should return null for non-existent job', async () => {
+    it('should reject a non-existent job', async () => {
       mockJobRepo.findOne!.mockResolvedValue(null);
 
-      const result = await service.getJob('non-existent');
-      expect(result).toBeNull();
+      await expect(
+        service.getJob('non-existent', 'user-1'),
+      ).rejects.toThrow('Analysis job not found');
+    });
+  });
+
+  describe('job ownership', () => {
+    it.each([
+      ['runPass2', () => service.runPass2('job-1', 'user-1')],
+      [
+        'getResults',
+        () => service.getResults('job-1', 'user-1'),
+      ],
+      [
+        'togglePin',
+        () => service.togglePin('job-1', 'user-1', 'analysis-1'),
+      ],
+      ['getPortfolio', () => service.getPortfolio('job-1', 'user-1')],
+      [
+        'exportPortfolio',
+        () => service.exportPortfolio('job-1', 'user-1', 'markdown'),
+      ],
+      ['getJob', () => service.getJob('job-1', 'user-1')],
+      ['cancelJob', () => service.cancelJob('job-1', 'user-1')],
+      ['retryJob', () => service.retryJob('job-1', 'user-1')],
+    ])('%s rejects a job not owned by the user', async (_name, operation) => {
+      mockJobRepo.findOne!.mockResolvedValue(null);
+
+      await expect(operation()).rejects.toThrow('Analysis job not found');
+      expect(mockJobRepo.findOne).toHaveBeenCalledWith({
+        where: { id: 'job-1', userId: 'user-1' },
+      });
     });
   });
 });

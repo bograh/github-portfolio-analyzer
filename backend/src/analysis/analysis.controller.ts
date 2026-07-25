@@ -93,41 +93,58 @@ export class AnalysisController {
 
   @Post(':jobId/run-pass-2')
   @UseGuards(AuthGuard)
-  async runPass2(@Param('jobId') jobId: string) {
-    return this.analysisService.runPass2(jobId);
+  async runPass2(
+    @Req() req: AuthenticatedRequest,
+    @Param('jobId') jobId: string,
+  ) {
+    return this.analysisService.runPass2(jobId, req.user.sub);
   }
 
   @Post(':jobId/cancel')
   @UseGuards(AuthGuard)
-  async cancelJob(@Param('jobId') jobId: string) {
-    await this.analysisService.cancelJob(jobId);
+  async cancelJob(
+    @Req() req: AuthenticatedRequest,
+    @Param('jobId') jobId: string,
+  ) {
+    await this.analysisService.cancelJob(jobId, req.user.sub);
     return { cancelled: true };
   }
 
   @Post(':jobId/retry')
   @UseGuards(AuthGuard)
-  async retryJob(@Param('jobId') jobId: string) {
-    return this.analysisService.retryJob(jobId);
+  async retryJob(
+    @Req() req: AuthenticatedRequest,
+    @Param('jobId') jobId: string,
+  ) {
+    return this.analysisService.retryJob(jobId, req.user.sub);
   }
 
   @Get(':jobId/results')
   @UseGuards(AuthGuard)
   async getResults(
+    @Req() req: AuthenticatedRequest,
     @Param('jobId') jobId: string,
     @Query('sort') sort?: ResultsSort,
     @Query('filter') filter?: ResultsFilter,
   ) {
-    return this.analysisService.getResults(jobId, sort, filter);
+    return this.analysisService.getResults(
+      jobId,
+      req.user.sub,
+      sort,
+      filter,
+    );
   }
 
   @Patch(':jobId/pin/:repoAnalysisId')
   @UseGuards(AuthGuard)
   async togglePin(
+    @Req() req: AuthenticatedRequest,
     @Param('jobId') jobId: string,
     @Param('repoAnalysisId') repoAnalysisId: string,
   ) {
     const analysis = await this.analysisService.togglePin(
       jobId,
+      req.user.sub,
       repoAnalysisId,
     );
     return { id: analysis.id, pinned: analysis.pinned };
@@ -135,19 +152,24 @@ export class AnalysisController {
 
   @Get(':jobId/portfolio')
   @UseGuards(AuthGuard)
-  async getPortfolio(@Param('jobId') jobId: string) {
-    return this.analysisService.getPortfolio(jobId);
+  async getPortfolio(
+    @Req() req: AuthenticatedRequest,
+    @Param('jobId') jobId: string,
+  ) {
+    return this.analysisService.getPortfolio(jobId, req.user.sub);
   }
 
   @Get(':jobId/export')
   @UseGuards(AuthGuard)
   async exportPortfolio(
+    @Req() req: AuthenticatedRequest,
     @Param('jobId') jobId: string,
     @Res() res: Response,
     @Query('format') format?: ExportFormat,
   ) {
     const { contentType, body } = await this.analysisService.exportPortfolio(
       jobId,
+      req.user.sub,
       format,
     );
     const ext = format === 'json' ? 'json' : 'md';
@@ -162,11 +184,10 @@ export class AnalysisController {
 
   @Get(':jobId')
   @UseGuards(AuthGuard)
-  async getJob(@Param('jobId') jobId: string) {
-    const job = await this.analysisService.getJob(jobId);
-    if (!job) {
-      throw new NotFoundException('Analysis job not found');
-    }
-    return job;
+  async getJob(
+    @Req() req: AuthenticatedRequest,
+    @Param('jobId') jobId: string,
+  ) {
+    return this.analysisService.getJob(jobId, req.user.sub);
   }
 }

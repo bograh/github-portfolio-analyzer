@@ -48,6 +48,19 @@ export class AnalysisService {
     private readonly authService: AuthService,
   ) {}
 
+  private async findOwnedJob(
+    jobId: string,
+    userId: string,
+  ): Promise<AnalysisJob> {
+    const job = await this.jobRepo.findOne({
+      where: { id: jobId, userId },
+    });
+    if (!job) {
+      throw new NotFoundException('Analysis job not found');
+    }
+    return job;
+  }
+
   async startAnalysis(
     user: User,
     accessToken: string,
@@ -116,11 +129,11 @@ export class AnalysisService {
    * `pass2_started`. Progress is tracked via completedCount/failedCount as
    * workers finish.
    */
-  async runPass2(jobId: string): Promise<{ jobId: string; queued: number }> {
-    const job = await this.jobRepo.findOne({ where: { id: jobId } });
-    if (!job) {
-      throw new NotFoundException('Analysis job not found');
-    }
+  async runPass2(
+    jobId: string,
+    userId: string,
+  ): Promise<{ jobId: string; queued: number }> {
+    const job = await this.findOwnedJob(jobId, userId);
     const candidates = job.candidateRepoIds ?? [];
 
     job.status = 'pass2_started';
@@ -248,6 +261,7 @@ export class AnalysisService {
    */
   async getResults(
     jobId: string,
+    userId: string,
     sort: ResultsSort = 'compositeScore',
     filter: ResultsFilter = 'all',
   ): Promise<{
@@ -255,10 +269,7 @@ export class AnalysisService {
     remaining: RankedRepo[];
     job: AnalysisJob;
   }> {
-    const job = await this.jobRepo.findOne({ where: { id: jobId } });
-    if (!job) {
-      throw new NotFoundException('Analysis job not found');
-    }
+    const job = await this.findOwnedJob(jobId, userId);
 
     const analyses = await this.analysisRepo.find({
       where: { jobId },
@@ -318,8 +329,10 @@ export class AnalysisService {
    */
   async togglePin(
     jobId: string,
+    userId: string,
     repoAnalysisId: string,
   ): Promise<RepoAnalysis> {
+    await this.findOwnedJob(jobId, userId);
     const analysis = await this.analysisRepo.findOne({
       where: { id: repoAnalysisId, jobId },
     });
@@ -343,7 +356,11 @@ export class AnalysisService {
   }
 
   /** Return the pinned analyses for a job, highest composite score first. */
-  async getPortfolio(jobId: string): Promise<RepoAnalysis[]> {
+  async getPortfolio(
+    jobId: string,
+    userId: string,
+  ): Promise<RepoAnalysis[]> {
+    await this.findOwnedJob(jobId, userId);
     return this.analysisRepo.find({
       where: { jobId, pinned: true },
       relations: { repo: true },
@@ -354,9 +371,10 @@ export class AnalysisService {
   /** Export the pinned portfolio as Markdown or JSON. */
   async exportPortfolio(
     jobId: string,
+    userId: string,
     format: ExportFormat = 'markdown',
   ): Promise<{ contentType: string; body: string }> {
-    const pinned = await this.getPortfolio(jobId);
+    const pinned = await this.getPortfolio(jobId, userId);
 
     if (format === 'json') {
       return {
@@ -410,7 +428,7 @@ export class AnalysisService {
     return lines.join('\n');
   }
 
-  async getJob(jobId: string): Promise<{
+  async getJob(jobId: string, userId: string): Promise<{
     id: string;
     status: string;
     candidateCount: number;
@@ -418,9 +436,8 @@ export class AnalysisService {
     completedCount: number;
     failedCount: number;
     createdAt: Date;
-  } | null> {
-    const job = await this.jobRepo.findOne({ where: { id: jobId } });
-    if (!job) return null;
+  }> {
+    const job = await this.findOwnedJob(jobId, userId);
     return {
       id: job.id,
       status: job.status,
@@ -479,11 +496,8 @@ export class AnalysisService {
     };
   }
 
-  async cancelJob(jobId: string): Promise<void> {
-    const job = await this.jobRepo.findOne({ where: { id: jobId } });
-    if (!job) {
-      throw new NotFoundException('Analysis job not found');
-    }
+  async cancelJob(jobId: string, userId: string): Promise<void> {
+    const job = await this.findOwnedJob(jobId, userId);
 
     if (
       job.status === 'pass2_complete' ||
@@ -511,11 +525,11 @@ export class AnalysisService {
     }
   }
 
-  async retryJob(jobId: string): Promise<{ jobId: string }> {
-    const job = await this.jobRepo.findOne({ where: { id: jobId } });
-    if (!job) {
-      throw new NotFoundException('Analysis job not found');
-    }
+  async retryJob(
+    jobId: string,
+    userId: string,
+  ): Promise<{ jobId: string }> {
+    const job = await this.findOwnedJob(jobId, userId);
 
     if (job.status !== 'failed' && job.status !== 'cancelled') {
       throw new BadRequestException(
