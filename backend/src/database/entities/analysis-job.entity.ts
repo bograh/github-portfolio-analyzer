@@ -35,6 +35,9 @@ export class AnalysisJob {
   @Column({ type: 'simple-json', nullable: true })
   candidateRepoIds!: string[] | null;
 
+  @Column({ type: 'simple-json', default: '[]' })
+  selectedLanguages!: Array<string | null>;
+
   @Column({ type: 'int', default: 0 })
   candidateCount!: number;
 

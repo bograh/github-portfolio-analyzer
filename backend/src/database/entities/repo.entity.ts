@@ -41,6 +41,9 @@ export class Repo {
   @Column({ default: false })
   archived!: boolean;
 
+  @Column({ default: false })
+  private!: boolean;
+
   @Column({ type: 'timestamptz', nullable: true })
   pushedAt!: Date;
 
