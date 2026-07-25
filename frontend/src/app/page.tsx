@@ -1,7 +1,13 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { checkAuth, type User } from '@/lib/api';
+import { useCallback, useEffect, useState } from 'react';
+import {
+  checkAuth,
+  listJobs,
+  type JobListItem,
+  type User,
+} from '@/lib/api';
+import { chooseRestoredJob } from '@/lib/job-selection';
 import { Sidebar, type PanelId } from '@/components/sidebar';
 import { RepositoriesPanel } from '@/components/repositories-panel';
 import { AnalysisPanel } from '@/components/analysis-panel';
@@ -15,28 +21,48 @@ export default function DashboardPage() {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
+  const [jobs, setJobs] = useState<JobListItem[]>([]);
 
   useEffect(() => {
-    async function init() {
-      try {
-        const u = await checkAuth();
-        setUser(u);
-      } catch {
-        // user not authenticated
-      } finally {
-        setLoading(false);
-      }
-    }
-    init();
+    let cancelled = false;
+    void checkAuth()
+      .then((authenticatedUser) => {
+        if (cancelled) return null;
+        setUser(authenticatedUser);
+        return authenticatedUser ? listJobs() : null;
+      })
+      .then((history) => {
+        if (cancelled || !history) return;
+        setJobs(history.jobs);
+        setSelectedJobId(chooseRestoredJob(history.jobs)?.id ?? null);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const refreshHistory = useCallback(() => {
+    void listJobs()
+      .then((history) => setJobs(history.jobs))
+      .catch(() => undefined);
   }, []);
 
   function handleAnalysisStarted(jobId: string) {
     setSelectedJobId(jobId);
     setActivePanel('analysis');
+    refreshHistory();
   }
 
   function handleSelectJob(jobId: string) {
     setSelectedJobId(jobId);
+  }
+
+  function handleViewResults(jobId: string) {
+    setSelectedJobId(jobId);
+    setActivePanel('results');
   }
 
   if (loading) {
@@ -85,8 +111,10 @@ export default function DashboardPage() {
         {activePanel === 'analysis' && (
           <AnalysisPanel
             jobId={selectedJobId}
-            onJobCompleted={(id) => { setSelectedJobId(id); setActivePanel('results'); }}
+            jobs={jobs}
             onSelectJob={handleSelectJob}
+            onViewResults={handleViewResults}
+            onHistoryChange={refreshHistory}
           />
         )}
         {activePanel === 'results' && (

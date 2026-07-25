@@ -1,149 +1,205 @@
 'use client';
 
-import { useEffect, useState, useRef, useCallback } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
-  getJob,
-  runPass2,
   cancelJob,
-  retryJob,
+  getJob,
   getQueueStats,
-  listJobs,
+  retryJob,
+  runPass2,
   type AnalysisJob,
-  type QueueStats,
   type JobListItem,
+  type QueueStats,
 } from '@/lib/api';
 import { useToast } from './toast';
 import { PanelShell } from './panel-shell';
 import { StatTile } from './stat-tile';
 import { StatusBadge } from './status-badge';
 import { PhaseIndicator } from './phase-indicator';
-import { RepoIcon, CodeIcon, CheckIcon, XIcon, ClockIcon, ActivityIcon } from './icons';
+import {
+  RepoIcon,
+  CodeIcon,
+  CheckIcon,
+  XIcon,
+  ClockIcon,
+  ActivityIcon,
+} from './icons';
 
 export interface AnalysisPanelProps {
   jobId: string | null;
-  onJobCompleted: (jobId: string) => void;
+  jobs: JobListItem[];
   onSelectJob: (jobId: string) => void;
+  onViewResults: (jobId: string) => void;
+  onHistoryChange: () => void;
 }
 
-export function AnalysisPanel({ jobId, onJobCompleted, onSelectJob }: AnalysisPanelProps) {
+function errorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error ? error.message : fallback;
+}
+
+function statusLabel(status: JobListItem['status']): string {
+  switch (status) {
+    case 'pass2_complete':
+      return 'Complete';
+    case 'pass2_started':
+      return 'Analyzing';
+    case 'pass1_complete':
+      return 'Ready';
+    case 'cancelled':
+      return 'Cancelled';
+    case 'failed':
+      return 'Failed';
+    default:
+      return 'Queued';
+  }
+}
+
+function languageLabel(languages: Array<string | null>): string {
+  if (languages.length === 0) return 'Languages not recorded';
+  return languages.map((language) => language ?? 'Unknown').join(', ');
+}
+
+export function AnalysisPanel({
+  jobId,
+  jobs,
+  onSelectJob,
+  onViewResults,
+  onHistoryChange,
+}: AnalysisPanelProps) {
   const { notify } = useToast();
   const [job, setJob] = useState<AnalysisJob | null>(null);
+  const [loadedJobId, setLoadedJobId] = useState<string | null>(null);
   const [queueStats, setQueueStats] = useState<QueueStats | null>(null);
-  const [jobs, setJobs] = useState<JobListItem[]>([]);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const [retrying, setRetrying] = useState(false);
-  const pass2Triggered = useRef(false);
+  const pass2TriggeredFor = useRef<string | null>(null);
+  const selectedJob = loadedJobId === jobId ? job : null;
+  const loading = jobId !== null && loadedJobId !== jobId && error === null;
+  const isRunning =
+    selectedJob?.status === 'pass1_complete' ||
+    selectedJob?.status === 'pass2_started';
 
-  const isRunning = job && (job.status === 'pass1_complete' || job.status === 'pass2_started');
-
-  const fetchJobs = useCallback(async () => {
-    try {
-      const data = await listJobs(undefined, 1, 20);
-      setJobs(data.jobs);
-    } catch {
-      // non-critical
-    }
-  }, []);
-
-  const fetchJob = useCallback(async () => {
-    if (!jobId) { setLoading(false); return; }
-    try {
-      const j = await getJob(jobId);
-      setJob(j);
-      setError(null);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Failed to load job');
-    } finally {
-      setLoading(false);
-    }
+  useEffect(() => {
+    if (!jobId) return;
+    let cancelled = false;
+    void getJob(jobId)
+      .then((nextJob) => {
+        if (cancelled) return;
+        setJob(nextJob);
+        setLoadedJobId(jobId);
+        setError(null);
+      })
+      .catch((caught: unknown) => {
+        if (cancelled) return;
+        setLoadedJobId(jobId);
+        setError(errorMessage(caught, 'Failed to load analysis'));
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [jobId]);
 
   useEffect(() => {
-    setLoading(true);
-    setPass2TriggeredVal(false);
-    fetchJob();
-    fetchJobs();
-  }, [jobId, fetchJob, fetchJobs]);
+    if (!selectedJob || selectedJob.status !== 'pass1_complete') return;
+    if (pass2TriggeredFor.current === selectedJob.id) return;
+    pass2TriggeredFor.current = selectedJob.id;
+    void runPass2(selectedJob.id)
+      .then(() => getJob(selectedJob.id))
+      .then((nextJob) => {
+        setJob(nextJob);
+        onHistoryChange();
+      })
+      .catch((caught: unknown) => {
+        notify(errorMessage(caught, 'Failed to start deep analysis'));
+      });
+  }, [notify, onHistoryChange, selectedJob]);
 
   useEffect(() => {
-    if (!job || job.status !== 'pass1_complete') return;
-    if (pass2Triggered.current) return;
-    pass2Triggered.current = true;
-    runPass2(job.id).catch(() => {});
-  }, [job]);
+    if (!jobId || !isRunning) return;
+    const timer = window.setInterval(() => {
+      void getJob(jobId).then((nextJob) => {
+        setJob(nextJob);
+        if (
+          nextJob.status === 'pass2_complete' ||
+          nextJob.status === 'failed' ||
+          nextJob.status === 'cancelled'
+        ) {
+          onHistoryChange();
+        }
+      });
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [isRunning, jobId, onHistoryChange]);
 
   useEffect(() => {
     if (!isRunning) return;
-    const timer = setInterval(fetchJob, 3000);
-    return () => clearInterval(timer);
-  }, [fetchJob, isRunning]);
-
-  useEffect(() => {
-    if (!isRunning) { setQueueStats(null); return; }
-    const timer = setInterval(async () => {
-      try { setQueueStats(await getQueueStats()); } catch { /* ignore */ }
-    }, 5000);
-    return () => clearInterval(timer);
+    const update = () => {
+      void getQueueStats()
+        .then(setQueueStats)
+        .catch(() => undefined);
+    };
+    update();
+    const timer = window.setInterval(update, 5000);
+    return () => window.clearInterval(timer);
   }, [isRunning]);
 
   useEffect(() => {
-    if (job?.status === 'pass2_complete') {
-      onJobCompleted(job.id);
+    if (selectedJob?.status === 'pass2_complete') {
+      onViewResults(selectedJob.id);
     }
-  }, [job?.status, job?.id, onJobCompleted]);
+  }, [onViewResults, selectedJob?.id, selectedJob?.status]);
 
   async function handleCancel() {
-    if (!job) return;
+    if (!selectedJob) return;
     setCancelling(true);
     try {
-      await cancelJob(job.id);
-      await fetchJob();
-      notify('Analysis cancelled');
-    } catch (err: unknown) {
-      notify(err instanceof Error ? err.message : 'Cancel failed');
+      await cancelJob(selectedJob.id);
+      setJob(await getJob(selectedJob.id));
+      onHistoryChange();
+      notify('Analysis cancelled', 'success');
+    } catch (caught: unknown) {
+      notify(errorMessage(caught, 'Cancel failed'));
     } finally {
       setCancelling(false);
     }
   }
 
   async function handleRetry() {
-    if (!job) return;
+    if (!selectedJob) return;
     setRetrying(true);
     try {
-      await retryJob(job.id);
-      await fetchJob();
-      setPass2TriggeredVal(false);
-      notify('Job reset for retry');
-    } catch (err: unknown) {
-      notify(err instanceof Error ? err.message : 'Retry failed');
+      await retryJob(selectedJob.id);
+      pass2TriggeredFor.current = null;
+      setJob(await getJob(selectedJob.id));
+      onHistoryChange();
+      notify('Job reset for retry', 'success');
+    } catch (caught: unknown) {
+      notify(errorMessage(caught, 'Retry failed'));
     } finally {
       setRetrying(false);
     }
   }
 
-  function setPass2TriggeredVal(v: boolean) {
-    pass2Triggered.current = v;
+  function chooseJob(historyJob: JobListItem) {
+    if (historyJob.status === 'pass2_complete') {
+      onViewResults(historyJob.id);
+      return;
+    }
+    onSelectJob(historyJob.id);
   }
 
-  const phaseName =
-    job?.status === 'queued' ? 'Queued' :
-    job?.status === 'pass2_started' ? 'Analyzing repositories' :
-    job?.status === 'pass2_complete' ? 'Complete' :
-    job?.status === 'failed' ? 'Failed' :
-    job?.status === 'cancelled' ? 'Cancelled' :
-    'Ready';
-
+  const phaseName = selectedJob ? statusLabel(selectedJob.status) : 'Ready';
   const progress =
-    job?.status === 'pass2_complete' ? 1 :
-    job && job.candidateCount > 0
-      ? (job.completedCount + job.failedCount) / job.candidateCount
-      : 0;
-
+    selectedJob?.status === 'pass2_complete'
+      ? 1
+      : selectedJob && selectedJob.candidateCount > 0
+        ? (selectedJob.completedCount + selectedJob.failedCount) /
+          selectedJob.candidateCount
+        : 0;
   const progressLabel =
-    job?.status === 'pass2_started'
-      ? `${job.completedCount + job.failedCount} / ${job.candidateCount} repos`
+    selectedJob?.status === 'pass2_started'
+      ? `${selectedJob.completedCount + selectedJob.failedCount} / ${selectedJob.candidateCount} repos`
       : '';
 
   return (
@@ -156,38 +212,52 @@ export function AnalysisPanel({ jobId, onJobCompleted, onSelectJob }: AnalysisPa
           </span>
         ) : undefined
       }
-      loading={loading}
-      error={error}
-      empty={!jobId}
-      emptyMessage="Start an analysis from the Repositories panel."
-      onRetry={fetchJob}
     >
-      {job && (
+      {loading && (
+        <div className="mb-6 rounded-2xl border border-border bg-surface p-6 text-sm text-muted">
+          Loading selected analysis...
+        </div>
+      )}
+
+      {error && (
+        <div className="mb-6 rounded-2xl border border-danger/30 bg-danger/10 p-4 text-sm text-danger">
+          {error}
+        </div>
+      )}
+
+      {!jobId && (
+        <div className="mb-6 rounded-2xl border border-dashed border-border p-6 text-sm text-muted">
+          Start an analysis from Repositories or choose a previous run below.
+        </div>
+      )}
+
+      {selectedJob && (
         <>
           <div className="mb-6 flex flex-wrap items-center gap-3">
-            <StatusBadge status={job.status} />
+            <StatusBadge status={selectedJob.status} />
             {isRunning && (
               <button
                 onClick={handleCancel}
                 disabled={cancelling}
-                className="rounded-lg border border-danger/30 px-3 py-1.5 text-xs text-danger hover:bg-danger/10 transition-colors disabled:opacity-50"
+                className="rounded-lg border border-danger/30 px-3 py-1.5 text-xs text-danger transition-colors hover:bg-danger/10 disabled:opacity-50"
               >
                 {cancelling ? 'Cancelling...' : 'Cancel'}
               </button>
             )}
-            {(job.status === 'failed' || job.status === 'cancelled') && (
+            {(selectedJob.status === 'failed' ||
+              selectedJob.status === 'cancelled') && (
               <button
                 onClick={handleRetry}
                 disabled={retrying}
-                className="rounded-lg border border-border px-3 py-1.5 text-xs text-fg hover:bg-border transition-colors disabled:opacity-50"
+                className="rounded-lg border border-border px-3 py-1.5 text-xs text-fg transition-colors hover:bg-border disabled:opacity-50"
               >
                 {retrying ? 'Retrying...' : 'Retry'}
               </button>
             )}
-            {job.status === 'pass2_complete' && (
+            {selectedJob.status === 'pass2_complete' && (
               <button
-                onClick={() => onSelectJob(job.id)}
-                className="rounded-full bg-accent px-4 py-1.5 text-xs font-medium text-white hover:brightness-110 transition-colors"
+                onClick={() => onViewResults(selectedJob.id)}
+                className="rounded-full bg-accent px-4 py-1.5 text-xs font-medium text-white transition-colors hover:brightness-110"
               >
                 View results
               </button>
@@ -195,54 +265,113 @@ export function AnalysisPanel({ jobId, onJobCompleted, onSelectJob }: AnalysisPa
           </div>
 
           <div className="mb-8">
-            <PhaseIndicator phase={phaseName} progress={progress} label={progressLabel} />
+            <PhaseIndicator
+              phase={phaseName}
+              progress={progress}
+              label={progressLabel}
+            />
           </div>
 
           <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <StatTile icon={<RepoIcon />} label="Total repos" value={job.totalRepos} />
-            <StatTile icon={<CodeIcon />} label="Candidates" value={job.candidateCount} />
-            <StatTile icon={<CheckIcon />} label="Completed" value={job.completedCount} />
-            <StatTile icon={<XIcon />} label="Failed" value={job.failedCount} />
+            <StatTile
+              icon={<RepoIcon />}
+              label="Total repos"
+              value={selectedJob.totalRepos}
+            />
+            <StatTile
+              icon={<CodeIcon />}
+              label="Candidates"
+              value={selectedJob.candidateCount}
+            />
+            <StatTile
+              icon={<CheckIcon />}
+              label="Completed"
+              value={selectedJob.completedCount}
+            />
+            <StatTile
+              icon={<XIcon />}
+              label="Failed"
+              value={selectedJob.failedCount}
+            />
           </div>
 
-          {queueStats && (
+          {isRunning && queueStats && (
             <div className="rounded-2xl bg-surface p-4 shadow-sm dark:border dark:border-border dark:shadow-none">
-              <h3 className="mb-3 text-sm font-medium text-muted">Queue stats</h3>
+              <h3 className="mb-3 text-sm font-medium text-muted">
+                Queue stats
+              </h3>
               <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-                <StatTile icon={<ClockIcon />} label="Waiting" value={queueStats.waiting} />
-                <StatTile icon={<ActivityIcon />} label="Active" value={queueStats.active} />
-                <StatTile icon={<ClockIcon />} label="Delayed" value={queueStats.delayed} />
-                <StatTile icon={<CheckIcon />} label="Done" value={queueStats.completed} />
-                <StatTile icon={<XIcon />} label="Failed" value={queueStats.failed} />
+                <StatTile
+                  icon={<ClockIcon />}
+                  label="Waiting"
+                  value={queueStats.waiting}
+                />
+                <StatTile
+                  icon={<ActivityIcon />}
+                  label="Active"
+                  value={queueStats.active}
+                />
+                <StatTile
+                  icon={<ClockIcon />}
+                  label="Delayed"
+                  value={queueStats.delayed}
+                />
+                <StatTile
+                  icon={<CheckIcon />}
+                  label="Done"
+                  value={queueStats.completed}
+                />
+                <StatTile
+                  icon={<XIcon />}
+                  label="Failed"
+                  value={queueStats.failed}
+                />
               </div>
             </div>
           )}
-
-          <div className="mt-6">
-            <h3 className="mb-3 text-sm font-medium text-muted">Recent jobs</h3>
-            <div className="space-y-1">
-              {jobs.map((j) => (
-                <button
-                  key={j.id}
-                  onClick={() => onSelectJob(j.id)}
-                  className={`flex w-full items-center justify-between rounded-xl px-4 py-3 text-sm transition-colors hover:bg-border/60 ${
-                    j.id === jobId ? 'bg-border/60' : ''
-                  }`}
-                >
-                  <span className="text-muted">{j.id.slice(0, 8)}...</span>
-                  <StatusBadge status={j.status} />
-                  <span className="rounded-full bg-border px-2.5 py-0.5 text-xs text-muted">
-                    {new Date(j.createdAt).toLocaleDateString()}
-                  </span>
-                </button>
-              ))}
-              {jobs.length === 0 && (
-                <p className="text-xs text-muted px-3 py-2">No previous jobs</p>
-              )}
-            </div>
-          </div>
         </>
       )}
+
+      <section className="mt-6" aria-labelledby="recent-jobs-heading">
+        <h2
+          id="recent-jobs-heading"
+          className="mb-3 text-sm font-medium text-muted"
+        >
+          Recent jobs
+        </h2>
+        <div className="space-y-2">
+          {jobs.map((historyJob) => (
+            <button
+              key={historyJob.id}
+              type="button"
+              aria-label={`${historyJob.id} ${statusLabel(historyJob.status)}`}
+              onClick={() => chooseJob(historyJob)}
+              className={`grid w-full gap-2 rounded-xl px-4 py-3 text-left text-sm transition-colors hover:bg-border/60 sm:grid-cols-[1fr_auto_auto] sm:items-center ${
+                historyJob.id === jobId ? 'bg-border/60' : 'bg-surface'
+              }`}
+            >
+              <span className="min-w-0">
+                <span className="block truncate font-medium text-fg">
+                  {historyJob.id}
+                </span>
+                <span className="block truncate text-xs text-muted">
+                  {languageLabel(historyJob.selectedLanguages)}
+                </span>
+              </span>
+              <StatusBadge status={historyJob.status} />
+              <span className="text-xs tabular-nums text-muted">
+                {historyJob.completedCount}/{historyJob.candidateCount} ·{' '}
+                {new Date(historyJob.createdAt).toLocaleDateString()}
+              </span>
+            </button>
+          ))}
+          {jobs.length === 0 && (
+            <p className="rounded-xl border border-dashed border-border px-4 py-3 text-xs text-muted">
+              No previous analyses yet.
+            </p>
+          )}
+        </div>
+      </section>
     </PanelShell>
   );
 }
