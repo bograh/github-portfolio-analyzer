@@ -46,12 +46,12 @@ function messageFor(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
 }
 
-async function listEveryRepo(since?: string): Promise<Repo[]> {
+async function listEveryRepo(): Promise<Repo[]> {
   const repos: Repo[] = [];
   let page = 1;
 
   while (true) {
-    const result = await listRepos(page, 100, since);
+    const result = await listRepos(page, 100);
     repos.push(...result.repos);
     if (!result.hasMore) return repos;
     page += 1;
@@ -116,7 +116,7 @@ export function RepositoriesPanel({
   function handleFilter() {
     setLoading(true);
     setError(null);
-    void listEveryRepo(since || undefined)
+    void listEveryRepo()
       .then((allRepos) => {
         setRepos(allRepos);
         setSelectedLanguages(new Set(languagesFor(allRepos)));

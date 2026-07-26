@@ -40,6 +40,18 @@ export interface Repo {
 export interface ListReposResponse {
   repos: Repo[];
   hasMore: boolean;
+  sync: RepoCacheState;
+}
+
+export interface RepoCacheState {
+  lastSyncedAt: string | null;
+  stale: boolean;
+  refreshing: boolean;
+}
+
+export interface RepoRefreshResponse {
+  count: number;
+  lastSyncedAt: string;
 }
 
 export async function checkAuth(): Promise<User | null> {
@@ -53,11 +65,15 @@ export async function checkAuth(): Promise<User | null> {
 export async function listRepos(
   page = 1,
   perPage = 100,
-  since?: string,
 ): Promise<ListReposResponse> {
   const params = new URLSearchParams({ page: String(page), perPage: String(perPage) });
-  if (since) params.set('since', since);
   return apiFetch<ListReposResponse>(`/github/repos?${params.toString()}`);
+}
+
+export async function refreshRepos(): Promise<RepoRefreshResponse> {
+  return apiFetch<RepoRefreshResponse>('/github/repos/refresh', {
+    method: 'POST',
+  });
 }
 
 export type AnalysisStatus =
