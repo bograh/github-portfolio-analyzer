@@ -1,10 +1,16 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import OpenAI from 'openai';
 import type { RepoContext, RepoAnalysisResult } from './dto/analysis.dto';
+import type { LlmTransport } from './llm/llm-transport';
+import { OpenAiTransport } from './llm/openai.transport';
+import { BedrockTransport } from './llm/bedrock.transport';
+import { parseBooleanEnv } from '../common/parse-boolean';
 
 const MAX_RETRIES = 4;
 const BASE_BACKOFF_MS = 1000;
+
+const DEFAULT_MAX_TOKENS = 2048;
+const DEFAULT_TEMPERATURE = 0;
 
 const SYSTEM_PROMPT = `You are a senior engineer assessing GitHub repositories for a developer's portfolio.
 Analyze the provided repository context (README, manifests, sampled source) and respond with ONLY a JSON object of this exact shape:
@@ -36,26 +42,52 @@ interface RawLlmResponse {
 @Injectable()
 export class LlmService {
   private readonly logger = new Logger(LlmService.name);
-  private readonly client: OpenAI;
-  private readonly model: string;
+  private readonly transport: LlmTransport;
 
   constructor(private readonly config: ConfigService) {
-    this.client = new OpenAI({
-      baseURL: this.config.getOrThrow<string>('LLM_BASE_URL'),
-      apiKey: this.config.getOrThrow<string>('LLM_API_KEY'),
+    this.transport = this.createTransport();
+    this.logger.log(`LLM transport: ${this.transport.name}`);
+  }
+
+  /**
+   * `LLM_USE_BEDROCK=true` routes completions through the Bedrock Converse API
+   * (required for Bedrock models that expose no chat-completions endpoint);
+   * otherwise requests go straight to the OpenAI-compatible endpoint.
+   */
+  private createTransport(): LlmTransport {
+    const useBedrock = parseBooleanEnv(
+      this.config.get<string>('LLM_USE_BEDROCK'),
+      'LLM_USE_BEDROCK',
+    );
+
+    if (!useBedrock) {
+      return new OpenAiTransport({
+        baseUrl: this.config.getOrThrow<string>('LLM_BASE_URL'),
+        apiKey: this.config.getOrThrow<string>('LLM_API_KEY'),
+        model: this.config.getOrThrow<string>('LLM_MODEL'),
+      });
+    }
+
+    return new BedrockTransport({
+      region: this.config.getOrThrow<string>('AWS_REGION'),
+      modelId: this.config.getOrThrow<string>('LLM_MODEL'),
+      maxTokens:
+        this.config.get<number>('LLM_MAX_TOKENS') ?? DEFAULT_MAX_TOKENS,
+      temperature:
+        this.config.get<number>('LLM_TEMPERATURE') ?? DEFAULT_TEMPERATURE,
+      accessKeyId: this.config.get<string>('AWS_ACCESS_KEY_ID'),
+      secretAccessKey: this.config.get<string>('AWS_SECRET_ACCESS_KEY'),
+      sessionToken: this.config.get<string>('AWS_SESSION_TOKEN'),
     });
-    this.model = this.config.getOrThrow<string>('LLM_MODEL');
   }
 
   async analyzeRepo(context: RepoContext): Promise<RepoAnalysisResult> {
     const userPrompt = this.buildUserPrompt(context);
-
-    const completion = await this.callWithRetry(userPrompt);
-    const raw = completion.choices[0]?.message?.content ?? '{}';
+    const raw = await this.callWithRetry(userPrompt);
 
     let parsed: RawLlmResponse;
     try {
-      parsed = JSON.parse(raw) as RawLlmResponse;
+      parsed = JSON.parse(extractJsonObject(raw)) as RawLlmResponse;
     } catch {
       throw new Error('LLM returned invalid JSON');
     }
@@ -74,33 +106,20 @@ export class LlmService {
     };
   }
 
-  private async callWithRetry(
-    userPrompt: string,
-  ): Promise<OpenAI.Chat.Completions.ChatCompletion> {
+  private async callWithRetry(userPrompt: string): Promise<string> {
     let lastError: Error = new Error('LLM request failed');
 
     for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
       try {
-        return await this.client.chat.completions.create({
-          model: this.model,
-          response_format: { type: 'json_object' },
-          messages: [
-            { role: 'system', content: SYSTEM_PROMPT },
-            { role: 'user', content: userPrompt },
-          ],
-        });
+        return await this.transport.complete(SYSTEM_PROMPT, userPrompt);
       } catch (error) {
         lastError = error instanceof Error ? error : new Error(String(error));
-        const status: number | undefined =
-          error instanceof OpenAI.APIError
-            ? (error.status as number | undefined)
-            : undefined;
-        if (status !== 429 || attempt === MAX_RETRIES) {
+        if (!this.transport.isRateLimited(error) || attempt === MAX_RETRIES) {
           throw lastError;
         }
         const backoff = BASE_BACKOFF_MS * 2 ** attempt;
         this.logger.warn(
-          `LLM rate-limited (429), retrying in ${backoff}ms (attempt ${attempt + 1}/${MAX_RETRIES})`,
+          `LLM rate-limited, retrying in ${backoff}ms (attempt ${attempt + 1}/${MAX_RETRIES})`,
         );
         await sleep(backoff);
       }
@@ -135,6 +154,19 @@ export class LlmService {
 
     return parts.join('\n');
   }
+}
+
+/**
+ * Pull the JSON object out of a raw completion. Providers without a native JSON
+ * mode (most Bedrock models) tend to wrap the object in markdown fences or a
+ * sentence of preamble; strict JSON passes through untouched.
+ */
+function extractJsonObject(raw: string): string {
+  const trimmed = raw.trim();
+  const start = trimmed.indexOf('{');
+  const end = trimmed.lastIndexOf('}');
+  if (start === -1 || end === -1 || end < start) return trimmed || '{}';
+  return trimmed.slice(start, end + 1);
 }
 
 function clamp01(value: number | undefined): number {

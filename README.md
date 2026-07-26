@@ -28,6 +28,29 @@ pnpm dev                                   # UI on :3000
 
 Both projects use **pnpm**.
 
+## LLM provider
+
+`LLM_USE_BEDROCK` selects how completions are sent:
+
+| `LLM_USE_BEDROCK` | Transport | Required env |
+| --- | --- | --- |
+| `false` (default) | OpenAI-compatible `/v1/chat/completions` | `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` |
+| `true` | AWS Bedrock native Converse API | `AWS_REGION`, `LLM_MODEL` |
+
+Use Bedrock mode for models that expose no chat-completions endpoint — Converse
+works with every Bedrock text model. In that mode `LLM_MODEL` is a Bedrock model
+id or inference-profile ARN (e.g.
+`us.anthropic.claude-sonnet-4-5-20250929-v1:0`), and credentials come from the
+default AWS chain (IAM role, instance profile, `~/.aws/credentials`) unless
+`AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` are set explicitly.
+`LLM_MAX_TOKENS` (default 2048) and `LLM_TEMPERATURE` (default 0) tune Bedrock
+inference.
+
+Converse has no portable JSON mode, so in Bedrock mode the analysis JSON is
+extracted from the response text — a model that wraps its object in code fences
+or preamble still parses. The wrong-mode failure is loud: the missing env vars
+for the selected transport are rejected at startup.
+
 ## Private repositories
 
 GitHub App user tokens can only see repositories accessible to both the user

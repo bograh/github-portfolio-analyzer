@@ -1,7 +1,8 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { parseBooleanEnv } from './parse-boolean';
 
-/** Env keys the app cannot start without. Validated at bootstrap. */
+/** Env keys the app cannot start without, whatever the LLM provider. */
 const REQUIRED_ENV_KEYS = [
   'DATABASE_URL',
   'REDIS_HOST',
@@ -10,14 +11,24 @@ const REQUIRED_ENV_KEYS = [
   'GITHUB_APP_CLIENT_SECRET',
   'GITHUB_OAUTH_CALLBACK_URL',
   'TOKEN_ENCRYPTION_KEY',
-  'LLM_BASE_URL',
-  'LLM_API_KEY',
   'LLM_MODEL',
 ] as const;
+
+/** Extra keys required when talking to an OpenAI-compatible endpoint directly. */
+const OPENAI_ENV_KEYS = ['LLM_BASE_URL', 'LLM_API_KEY'] as const;
+
+/**
+ * Extra keys required when routing through AWS Bedrock. Credentials are not
+ * listed: the AWS SDK resolves them from its default chain (IAM role, instance
+ * profile, shared config, or AWS_* env vars).
+ */
+const BEDROCK_ENV_KEYS = ['AWS_REGION'] as const;
 
 /**
  * ConfigModule `validate` hook: fail fast at startup if any required env var is
  * missing, rather than surfacing confusing errors deep in a request later.
+ *
+ * Which LLM keys are required depends on `LLM_USE_BEDROCK`.
  *
  * Also transforms `GITHUB_APP_PRIVATE_KEY` from a file path into the key
  * contents so downstream consumers always receive the actual key material.
@@ -25,7 +36,16 @@ const REQUIRED_ENV_KEYS = [
 export function validateEnv(
   config: Record<string, unknown>,
 ): Record<string, unknown> {
-  const missing = REQUIRED_ENV_KEYS.filter(
+  const useBedrock = parseBooleanEnv(
+    config['LLM_USE_BEDROCK'],
+    'LLM_USE_BEDROCK',
+  );
+  const requiredKeys: readonly string[] = [
+    ...REQUIRED_ENV_KEYS,
+    ...(useBedrock ? BEDROCK_ENV_KEYS : OPENAI_ENV_KEYS),
+  ];
+
+  const missing = requiredKeys.filter(
     (key) => config[key] === undefined || config[key] === '',
   );
   if (missing.length > 0) {
