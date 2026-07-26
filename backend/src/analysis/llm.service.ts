@@ -5,6 +5,7 @@ import type { LlmTransport } from './llm/llm-transport';
 import { OpenAiTransport } from './llm/openai.transport';
 import { BedrockTransport } from './llm/bedrock.transport';
 import { parseBooleanEnv } from '../common/parse-boolean';
+import { parseNumberEnv } from '../common/parse-number';
 
 const MAX_RETRIES = 4;
 const BASE_BACKOFF_MS = 1000;
@@ -71,10 +72,18 @@ export class LlmService {
     return new BedrockTransport({
       region: this.config.getOrThrow<string>('AWS_REGION'),
       modelId: this.config.getOrThrow<string>('LLM_MODEL'),
-      maxTokens:
-        this.config.get<number>('LLM_MAX_TOKENS') ?? DEFAULT_MAX_TOKENS,
-      temperature:
-        this.config.get<number>('LLM_TEMPERATURE') ?? DEFAULT_TEMPERATURE,
+      // Env values arrive as strings; Bedrock's Converse API rejects a string
+      // maxTokens/temperature, so coerce before handing them to the SDK.
+      maxTokens: parseNumberEnv(
+        this.config.get('LLM_MAX_TOKENS'),
+        'LLM_MAX_TOKENS',
+        DEFAULT_MAX_TOKENS,
+      ),
+      temperature: parseNumberEnv(
+        this.config.get('LLM_TEMPERATURE'),
+        'LLM_TEMPERATURE',
+        DEFAULT_TEMPERATURE,
+      ),
       accessKeyId: this.config.get<string>('AWS_ACCESS_KEY_ID'),
       secretAccessKey: this.config.get<string>('AWS_SECRET_ACCESS_KEY'),
       sessionToken: this.config.get<string>('AWS_SESSION_TOKEN'),

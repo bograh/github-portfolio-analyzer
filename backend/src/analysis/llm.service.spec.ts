@@ -16,6 +16,7 @@ const MockedBedrockTransport = BedrockTransport as jest.MockedClass<
 >;
 
 const CONTEXT: RepoContext = {
+  name: 'hello-world',
   fullName: 'octocat/hello-world',
   language: 'TypeScript',
   description: 'A demo repo',
@@ -128,8 +129,9 @@ describe('LlmService', () => {
           AWS_ACCESS_KEY_ID: 'AKIA',
           AWS_SECRET_ACCESS_KEY: 'secret',
           AWS_SESSION_TOKEN: 'token',
-          LLM_MAX_TOKENS: 4096,
-          LLM_TEMPERATURE: 0.5,
+          // Env vars are always strings — Bedrock rejects them uncoerced.
+          LLM_MAX_TOKENS: '4096',
+          LLM_TEMPERATURE: '0.5',
         }),
       );
 
@@ -142,6 +144,13 @@ describe('LlmService', () => {
           temperature: 0.5,
         }),
       );
+    });
+
+    it('rejects an unparseable inference override at construction', () => {
+      expect(
+        () =>
+          new LlmService(configFor({ ...BEDROCK_ENV, LLM_MAX_TOKENS: 'lots' })),
+      ).toThrow(/Invalid number value for LLM_MAX_TOKENS/);
     });
 
     it('rejects an unparseable flag value at construction', () => {
