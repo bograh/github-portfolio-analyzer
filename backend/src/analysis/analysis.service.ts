@@ -6,12 +6,11 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
-import { Repository } from 'typeorm';
+import { Brackets, Repository } from 'typeorm';
 import { AnalysisJob } from '../database/entities/analysis-job.entity';
 import { Repo } from '../database/entities/repo.entity';
 import { RepoAnalysis } from '../database/entities/repo-analysis.entity';
 import { GithubConnection } from '../database/entities/github-connection.entity';
-import { User } from '../database/entities/user.entity';
 import { GithubService } from '../github/github.service';
 import { ScoringService } from '../scoring/scoring.service';
 import { HeuristicScore } from '../scoring/dto/score.dto';
@@ -62,31 +61,56 @@ export class AnalysisService {
   }
 
   async startAnalysis(
-    user: User,
-    accessToken: string,
+    userId: string,
     languages: Array<string | null>,
     since?: string,
   ): Promise<{ jobId: string; candidateCount: number }> {
+    const connection = await this.connectionRepo.findOne({
+      where: { userId },
+    });
+    if (!connection?.lastRepoSyncAt) {
+      throw new BadRequestException(
+        'Refresh repositories before starting analysis',
+      );
+    }
+
     let job = this.jobRepo.create({
-      userId: user.id,
+      userId,
       status: 'queued',
       selectedLanguages: languages,
+      selectedSince: since ?? null,
     });
     job = await this.jobRepo.save(job);
 
     try {
-      const refreshedRepos = await this.githubService.fetchAndUpsertRepos(
-        user,
-        accessToken,
-        since,
+      const knownLanguages = languages.filter(
+        (language): language is string => language !== null,
       );
-      const repos = refreshedRepos.filter((repo) =>
-        languages.some((language) =>
-          language === null
-            ? repo.language == null
-            : repo.language === language,
-        ),
+      const includesUnknown = languages.includes(null);
+      const query = this.repoRepo
+        .createQueryBuilder('repo')
+        .where('repo.ownerId = :userId', { userId })
+        .andWhere('repo.available = true');
+      if (since) {
+        query.andWhere('repo.pushedAt >= :since', { since });
+      }
+      query.andWhere(
+        new Brackets((languageQuery) => {
+          if (knownLanguages.length > 0) {
+            languageQuery.where('repo.language IN (:...languages)', {
+              languages: knownLanguages,
+            });
+          }
+          if (includesUnknown) {
+            if (knownLanguages.length > 0) {
+              languageQuery.orWhere('repo.language IS NULL');
+            } else {
+              languageQuery.where('repo.language IS NULL');
+            }
+          }
+        }),
       );
+      const repos = await query.getMany();
       if (repos.length === 0) {
         throw new BadRequestException(
           'No repositories match the selected languages',
@@ -404,6 +428,7 @@ export class AnalysisService {
         createdAt: job.createdAt.toISOString(),
         status: job.status,
         selectedLanguages: job.selectedLanguages ?? [],
+        selectedSince: job.selectedSince ?? null,
         totalRepos: job.totalRepos,
         candidateCount: job.candidateCount,
         completedCount: job.completedCount,
@@ -455,6 +480,7 @@ export class AnalysisService {
       `- **Created:** ${exportView.job.createdAt}`,
       `- **Status:** ${job.status}`,
       `- **Languages:** ${languageLabel}`,
+      `- **Oldest push date:** ${exportView.job.selectedSince ?? 'Not restricted'}`,
       `- **Repositories:** ${job.totalRepos}`,
       `- **Candidates:** ${job.candidateCount}`,
       `- **Completed:** ${job.completedCount}`,
@@ -512,6 +538,7 @@ export class AnalysisService {
     createdAt: Date;
     updatedAt: Date;
     selectedLanguages: Array<string | null>;
+    selectedSince: string | null;
   }> {
     const job = await this.findOwnedJob(jobId, userId);
     return {
@@ -524,6 +551,7 @@ export class AnalysisService {
       createdAt: job.createdAt,
       updatedAt: job.updatedAt,
       selectedLanguages: job.selectedLanguages ?? [],
+      selectedSince: job.selectedSince ?? null,
     };
   }
 
@@ -543,6 +571,7 @@ export class AnalysisService {
       createdAt: Date;
       updatedAt: Date;
       selectedLanguages: Array<string | null>;
+      selectedSince: string | null;
     }[];
     total: number;
     page: number;
@@ -569,6 +598,7 @@ export class AnalysisService {
         createdAt: job.createdAt,
         updatedAt: job.updatedAt,
         selectedLanguages: job.selectedLanguages ?? [],
+        selectedSince: job.selectedSince ?? null,
       })),
       total,
       page,

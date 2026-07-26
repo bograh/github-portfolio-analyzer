@@ -11,7 +11,6 @@ import { AnalysisJob } from '../database/entities/analysis-job.entity';
 import { Repo } from '../database/entities/repo.entity';
 import { RepoAnalysis } from '../database/entities/repo-analysis.entity';
 import { GithubConnection } from '../database/entities/github-connection.entity';
-import { User } from '../database/entities/user.entity';
 import { GithubService } from '../github/github.service';
 import { ScoringService } from '../scoring/scoring.service';
 import { LlmService } from './llm.service';
@@ -34,6 +33,11 @@ describe('AnalysisService', () => {
   let mockLlmService: Partial<Record<keyof LlmService, jest.Mock>>;
   let mockAuthService: Partial<Record<keyof AuthService, jest.Mock>>;
   let lastSavedJob: Partial<AnalysisJob>;
+  let mockRepoQueryBuilder: {
+    where: jest.Mock;
+    andWhere: jest.Mock;
+    getMany: jest.Mock;
+  };
 
   beforeEach(async () => {
     lastSavedJob = {};
@@ -49,7 +53,16 @@ describe('AnalysisService', () => {
     mockRepoRepo = {
       find: jest.fn(),
       findOne: jest.fn(),
+      createQueryBuilder: jest.fn(),
     };
+    mockRepoQueryBuilder = {
+      where: jest.fn(),
+      andWhere: jest.fn(),
+      getMany: jest.fn(),
+    };
+    mockRepoQueryBuilder.where.mockReturnValue(mockRepoQueryBuilder);
+    mockRepoQueryBuilder.andWhere.mockReturnValue(mockRepoQueryBuilder);
+    mockRepoRepo.createQueryBuilder!.mockReturnValue(mockRepoQueryBuilder);
 
     mockRepoAnalysisRepo = {
       findOne: jest.fn(),
@@ -136,15 +149,22 @@ describe('AnalysisService', () => {
   });
 
   describe('startAnalysis', () => {
-    it('should create a job and complete pass 1', async () => {
-      const user = {
-        id: 'user-1',
-        githubId: 123,
-        username: 'testuser',
-        avatarUrl: '',
-        createdAt: new Date(),
-      };
+    const startCachedAnalysis = (
+      userId: string,
+      languages: Array<string | null>,
+      since?: string,
+    ): Promise<{ jobId: string; candidateCount: number }> =>
+      (
+        service as unknown as {
+          startAnalysis(
+            targetUserId: string,
+            selectedLanguages: Array<string | null>,
+            selectedSince?: string,
+          ): Promise<{ jobId: string; candidateCount: number }>;
+        }
+      ).startAnalysis(userId, languages, since);
 
+    it('should create a job and complete pass 1', async () => {
       const mockJob: Partial<AnalysisJob> = {
         id: 'job-1',
         userId: 'user-1',
@@ -197,8 +217,10 @@ describe('AnalysisService', () => {
         Object.assign(lastSavedJob, job);
         return Promise.resolve(job);
       });
-      mockGithubService.fetchAndUpsertRepos!.mockResolvedValue(mockRepos);
-      mockRepoRepo.find!.mockResolvedValue(mockRepos);
+      mockConnectionRepo.findOne!.mockResolvedValue({
+        lastRepoSyncAt: new Date(),
+      });
+      mockRepoQueryBuilder.getMany.mockResolvedValue(mockRepos);
 
       mockScoringService.scoreHeuristic!.mockImplementation(
         (repo: Partial<Repo>) => {
@@ -220,20 +242,15 @@ describe('AnalysisService', () => {
         },
       );
 
-      const result = await service.startAnalysis(user, 'mock-access-token', [
-        null,
-      ]);
+      const result = await startCachedAnalysis('user-1', [null]);
 
       expect(mockJobRepo.create).toHaveBeenCalledWith({
         userId: 'user-1',
         status: 'queued',
         selectedLanguages: [null],
+        selectedSince: null,
       });
-      expect(mockGithubService.fetchAndUpsertRepos).toHaveBeenCalledWith(
-        user,
-        'mock-access-token',
-        undefined,
-      );
+      expect(mockGithubService.fetchAndUpsertRepos).not.toHaveBeenCalled();
       expect(mockScoringService.scoreHeuristic).toHaveBeenCalledTimes(3);
 
       expect(result).toHaveProperty('jobId', 'job-1');
@@ -246,14 +263,6 @@ describe('AnalysisService', () => {
     });
 
     it('should set status to failed on error', async () => {
-      const user = {
-        id: 'user-1',
-        githubId: 123,
-        username: 'testuser',
-        avatarUrl: '',
-        createdAt: new Date(),
-      };
-
       const mockJob: Partial<AnalysisJob> = {
         id: 'job-1',
         userId: 'user-1',
@@ -271,29 +280,25 @@ describe('AnalysisService', () => {
         Object.assign(lastSavedJob, job);
         return Promise.resolve(job);
       });
-      mockGithubService.fetchAndUpsertRepos!.mockRejectedValue(
-        new Error('GitHub API error'),
+      mockConnectionRepo.findOne!.mockResolvedValue({
+        lastRepoSyncAt: new Date(),
+      });
+      mockRepoQueryBuilder.getMany.mockRejectedValue(
+        new Error('Database error'),
       );
 
-      await expect(
-        service.startAnalysis(user, 'mock-access-token', [null]),
-      ).rejects.toThrow('GitHub API error');
+      await expect(startCachedAnalysis('user-1', [null])).rejects.toThrow(
+        'Database error',
+      );
 
       expect(lastSavedJob.status).toBe('failed');
-      expect(lastSavedJob.error).toBe('GitHub API error');
+      expect(lastSavedJob.error).toBe('Database error');
     });
 
-    it('filters refreshed repositories by selected languages before scoring', async () => {
-      const user = {
-        id: 'user-1',
-        githubId: 123,
-        username: 'testuser',
-        avatarUrl: '',
-        createdAt: new Date(),
-      };
+    it('queries cached repositories with applied languages and date', async () => {
       const job = {
         id: 'job-1',
-        userId: user.id,
+        userId: 'user-1',
         status: 'queued',
         selectedLanguages: [],
       } as Partial<AnalysisJob>;
@@ -308,7 +313,10 @@ describe('AnalysisService', () => {
       mockJobRepo.save!.mockImplementation((value: Partial<AnalysisJob>) =>
         Promise.resolve(value),
       );
-      mockGithubService.fetchAndUpsertRepos!.mockResolvedValue(repos);
+      mockConnectionRepo.findOne!.mockResolvedValue({
+        lastRepoSyncAt: new Date(),
+      });
+      mockRepoQueryBuilder.getMany.mockResolvedValue([repos[0], repos[2]]);
       mockScoringService.scoreHeuristic!.mockReturnValue({
         recencyScore: 1,
         substanceScore: 1,
@@ -316,38 +324,66 @@ describe('AnalysisService', () => {
         totalScore: 1,
       });
 
-      const result = await service.startAnalysis(user, 'token', [
-        'TypeScript',
-        null,
-      ]);
+      const result = await startCachedAnalysis(
+        'user-1',
+        ['TypeScript', null],
+        '2026-01-01',
+      );
 
       expect(result.candidateCount).toBe(2);
       expect(mockScoringService.scoreHeuristic).toHaveBeenCalledTimes(2);
       expect(mockScoringService.scoreHeuristic).toHaveBeenCalledWith(repos[0]);
       expect(mockScoringService.scoreHeuristic).toHaveBeenCalledWith(repos[2]);
       expect(job.selectedLanguages).toEqual(['TypeScript', null]);
+      expect(job.selectedSince).toBe('2026-01-01');
       expect(job.totalRepos).toBe(2);
+      expect(mockRepoQueryBuilder.where).toHaveBeenCalledWith(
+        'repo.ownerId = :userId',
+        { userId: 'user-1' },
+      );
+      expect(mockRepoQueryBuilder.andWhere).toHaveBeenCalledWith(
+        'repo.available = true',
+      );
+      expect(mockRepoQueryBuilder.andWhere).toHaveBeenCalledWith(
+        'repo.pushedAt >= :since',
+        { since: '2026-01-01' },
+      );
     });
 
     it('fails clearly when no repositories match the selected languages', async () => {
-      const user = { id: 'user-1' } as User;
       const job = {
         id: 'job-1',
-        userId: user.id,
+        userId: 'user-1',
         status: 'queued',
       } as Partial<AnalysisJob>;
       mockJobRepo.create!.mockReturnValue(job);
       mockJobRepo.save!.mockImplementation((value: Partial<AnalysisJob>) =>
         Promise.resolve(value),
       );
-      mockGithubService.fetchAndUpsertRepos!.mockResolvedValue([
-        { id: 'go', language: 'Go' } as Repo,
-      ]);
+      mockConnectionRepo.findOne!.mockResolvedValue({
+        lastRepoSyncAt: new Date(),
+      });
+      mockRepoQueryBuilder.getMany.mockResolvedValue([]);
 
       await expect(
-        service.startAnalysis(user, 'token', ['TypeScript']),
+        startCachedAnalysis('user-1', ['TypeScript']),
       ).rejects.toThrow('No repositories match the selected languages');
       expect(mockQueue.addBulk).not.toHaveBeenCalled();
+    });
+
+    it('requires one successful repository sync', async () => {
+      mockJobRepo.create!.mockReturnValue({ id: 'job-1' });
+      mockJobRepo.save!.mockImplementation((value: Partial<AnalysisJob>) =>
+        Promise.resolve(value),
+      );
+      mockConnectionRepo.findOne!.mockResolvedValue({
+        lastRepoSyncAt: null,
+      });
+
+      await expect(
+        startCachedAnalysis('user-1', ['TypeScript']),
+      ).rejects.toThrow('Refresh repositories before starting analysis');
+      expect(mockRepoQueryBuilder.getMany).not.toHaveBeenCalled();
     });
   });
 
@@ -541,6 +577,7 @@ describe('AnalysisService', () => {
       userId: 'user-1',
       status: 'pass2_complete',
       selectedLanguages: ['TypeScript', null],
+      selectedSince: '2026-01-01',
       totalRepos: 2,
       candidateCount: 2,
       completedCount: 2,
@@ -603,7 +640,10 @@ describe('AnalysisService', () => {
       const result = await service.exportAnalysis(job.id, 'user-1', 'json');
       const parsed = JSON.parse(result.body) as {
         schemaVersion: number;
-        job: { selectedLanguages: Array<string | null> };
+        job: {
+          selectedLanguages: Array<string | null>;
+          selectedSince: string | null;
+        };
         repositories: Array<Record<string, unknown>>;
       };
 
@@ -613,6 +653,7 @@ describe('AnalysisService', () => {
       );
       expect(parsed.schemaVersion).toBe(1);
       expect(parsed.job.selectedLanguages).toEqual(['TypeScript', null]);
+      expect(parsed.job.selectedSince).toBe('2026-01-01');
       expect(parsed.repositories).toHaveLength(1);
       expect(parsed.repositories[0]).toMatchObject({
         name: 'alpha',
@@ -629,6 +670,7 @@ describe('AnalysisService', () => {
       expect(result.contentType).toBe('text/markdown');
       expect(result.body).toContain('# GitHub Portfolio Analysis');
       expect(result.body).toContain('TypeScript, Unknown');
+      expect(result.body).toContain('Oldest push date:** 2026-01-01');
       expect(result.body).toContain('## 1. alpha');
       expect(result.body).toContain('Private');
       expect(result.body).toContain('Modular services');
@@ -663,6 +705,7 @@ describe('AnalysisService', () => {
         createdAt: new Date('2025-01-01'),
         updatedAt: new Date('2025-01-02'),
         selectedLanguages: ['TypeScript'],
+        selectedSince: '2026-01-01',
       };
 
       mockJobRepo.findOne!.mockResolvedValue(mockJob);
@@ -679,6 +722,7 @@ describe('AnalysisService', () => {
         createdAt: mockJob.createdAt,
         updatedAt: mockJob.updatedAt,
         selectedLanguages: ['TypeScript'],
+        selectedSince: '2026-01-01',
       });
     });
 
@@ -705,6 +749,7 @@ describe('AnalysisService', () => {
             completedCount: 2,
             failedCount: 0,
             selectedLanguages: ['TypeScript', null],
+            selectedSince: '2026-01-01',
             createdAt,
             updatedAt,
           },
@@ -723,6 +768,7 @@ describe('AnalysisService', () => {
       expect(result.jobs[0]).toMatchObject({
         id: 'job-1',
         selectedLanguages: ['TypeScript', null],
+        selectedSince: '2026-01-01',
         updatedAt,
       });
     });

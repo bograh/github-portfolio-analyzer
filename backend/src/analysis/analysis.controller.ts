@@ -21,8 +21,6 @@ import {
   type ExportFormat,
 } from './analysis.service';
 import { AuthGuard } from '../auth/auth.guard';
-import { AuthService } from '../auth/auth.service';
-import { GithubConnection } from '../database/entities/github-connection.entity';
 import { User } from '../database/entities/user.entity';
 import type { AuthenticatedRequest } from '../auth/types';
 import { StartAnalysisDto } from './dto/start-analysis.dto';
@@ -31,9 +29,6 @@ import { StartAnalysisDto } from './dto/start-analysis.dto';
 export class AnalysisController {
   constructor(
     private readonly analysisService: AnalysisService,
-    private readonly authService: AuthService,
-    @InjectRepository(GithubConnection)
-    private readonly connectionRepo: Repository<GithubConnection>,
     @InjectRepository(User)
     private readonly userRepo: Repository<User>,
   ) {}
@@ -50,20 +45,8 @@ export class AnalysisController {
       throw new NotFoundException('User not found');
     }
 
-    const connection = await this.connectionRepo.findOne({
-      where: { userId: user.id },
-    });
-    if (!connection) {
-      throw new NotFoundException('No GitHub connection found');
-    }
-
-    const accessToken = this.authService.decryptToken(
-      connection.encryptedAccessToken,
-    );
-
     return this.analysisService.startAnalysis(
-      user,
-      accessToken,
+      user.id,
       body.languages,
       body.since,
     );

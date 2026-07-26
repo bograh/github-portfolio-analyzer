@@ -62,10 +62,6 @@ describe('AnalysisController', () => {
   it('starts an analysis with body filters', async () => {
     const user = { id: 'user-1' } as User;
     userRepo.findOne.mockResolvedValue(user);
-    connectionRepo.findOne.mockResolvedValue({
-      encryptedAccessToken: 'encrypted',
-    });
-    authService.decryptToken.mockReturnValue('token');
     analysisService.startAnalysis.mockResolvedValue({
       jobId: 'job-1',
       candidateCount: 2,
@@ -77,11 +73,12 @@ describe('AnalysisController', () => {
     });
 
     expect(analysisService.startAnalysis).toHaveBeenCalledWith(
-      user,
-      'token',
+      'user-1',
       ['TypeScript', null],
       '2026-01-01',
     );
+    expect(connectionRepo.findOne).not.toHaveBeenCalled();
+    expect(authService.decryptToken).not.toHaveBeenCalled();
   });
 
   it('passes the authenticated user to every job-specific operation', async () => {
