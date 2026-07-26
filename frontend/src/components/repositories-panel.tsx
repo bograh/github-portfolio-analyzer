@@ -3,13 +3,19 @@
 import { useEffect, useState } from 'react';
 import {
   getGithubAccess,
-  listRepos,
   startAnalysis,
   type GithubAccess,
   type LanguageFilter as LanguageValue,
   type Repo,
   type User,
 } from '@/lib/api';
+import { useRepositoryCache } from '@/hooks/use-repository-cache';
+import {
+  filterRepos,
+  filtersEqual,
+  reconcileLanguages,
+  type RepoFilterState,
+} from '@/lib/repo-filters';
 import { useToast } from './toast';
 import { PanelShell } from './panel-shell';
 import { StatTile } from './stat-tile';
@@ -29,6 +35,13 @@ export interface RepositoriesPanelProps {
   user: User;
 }
 
+interface FilterModel {
+  available: LanguageValue[];
+  draft: RepoFilterState;
+  applied: RepoFilterState;
+  removed: LanguageValue[];
+}
+
 function languagesFor(repos: Repo[]): LanguageValue[] {
   const known = [
     ...new Set(
@@ -42,20 +55,18 @@ function languagesFor(repos: Repo[]): LanguageValue[] {
     : known;
 }
 
-function messageFor(error: unknown, fallback: string): string {
-  return error instanceof Error ? error.message : fallback;
+function sameLanguages(
+  left: LanguageValue[],
+  right: LanguageValue[],
+): boolean {
+  return (
+    left.length === right.length &&
+    left.every((language, index) => language === right[index])
+  );
 }
 
-async function listEveryRepo(): Promise<Repo[]> {
-  const repos: Repo[] = [];
-  let page = 1;
-
-  while (true) {
-    const result = await listRepos(page, 100);
-    repos.push(...result.repos);
-    if (!result.hasMore) return repos;
-    page += 1;
-  }
+function messageFor(error: unknown, fallback: string): string {
+  return error instanceof Error ? error.message : fallback;
 }
 
 export function RepositoriesPanel({
@@ -64,85 +75,91 @@ export function RepositoriesPanel({
   user,
 }: RepositoriesPanelProps) {
   const { notify } = useToast();
-  const [repos, setRepos] = useState<Repo[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const {
+    repos,
+    sync,
+    loading,
+    refreshing,
+    blockingError,
+    refreshError,
+    refresh,
+  } = useRepositoryCache();
   const [analyzing, setAnalyzing] = useState(false);
-  const [since, setSince] = useState('');
-  const [selectedLanguages, setSelectedLanguages] = useState<
-    Set<LanguageValue>
-  >(new Set());
+  const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [access, setAccess] = useState<GithubAccess | null>(null);
-  const [referenceTime, setReferenceTime] = useState(0);
   const [today] = useState(() => new Date());
+  const [filters, setFilters] = useState<FilterModel>({
+    available: [],
+    draft: { languages: new Set(), since: '' },
+    applied: { languages: new Set(), since: '' },
+    removed: [],
+  });
   const availableLanguages = languagesFor(repos);
 
-  const totalStars = repos.reduce((sum, r) => sum + r.stargazersCount, 0);
-  const langCounts: Record<string, number> = {};
-  repos.forEach((r) => {
-    if (r.language) langCounts[r.language] = (langCounts[r.language] ?? 0) + 1;
-  });
-  const topLang = Object.entries(langCounts).sort((a, b) => b[1] - a[1])[0]?.[0] ?? '—';
-  const recentCount = repos.filter((r) => {
-    if (!r.pushedAt) return false;
-    return referenceTime - new Date(r.pushedAt).getTime() < 7 * 86400000;
-  }).length;
+  if (!sameLanguages(filters.available, availableLanguages)) {
+    const draft = reconcileLanguages(
+      filters.draft.languages,
+      filters.available,
+      availableLanguages,
+    );
+    const applied = reconcileLanguages(
+      filters.applied.languages,
+      filters.available,
+      availableLanguages,
+    );
+    setFilters({
+      available: availableLanguages,
+      draft: { ...filters.draft, languages: draft.selected },
+      applied: { ...filters.applied, languages: applied.selected },
+      removed: [...new Set([...draft.removed, ...applied.removed])],
+    });
+  }
 
   useEffect(() => {
     let cancelled = false;
-    void Promise.all([listEveryRepo(), getGithubAccess()])
-      .then(([allRepos, accessData]) => {
-        if (cancelled) return;
-        setRepos(allRepos);
-        setSelectedLanguages(new Set(languagesFor(allRepos)));
-        setAccess(accessData);
-        setReferenceTime(Date.now());
-        setError(null);
+    void getGithubAccess()
+      .then((nextAccess) => {
+        if (!cancelled) setAccess(nextAccess);
       })
-      .catch((caught: unknown) => {
-        if (cancelled) return;
-        const message = messageFor(caught, 'Failed to load repositories');
-        setError(message);
-        notify(message);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
+      .catch(() => undefined);
     return () => {
       cancelled = true;
     };
-  }, [notify]);
+  }, []);
 
-  function handleFilter() {
-    setLoading(true);
-    setError(null);
-    void listEveryRepo()
-      .then((allRepos) => {
-        setRepos(allRepos);
-        setSelectedLanguages(new Set(languagesFor(allRepos)));
-        setReferenceTime(Date.now());
-      })
-      .catch((caught: unknown) => {
-        const message = messageFor(caught, 'Failed to load repositories');
-        setError(message);
-        notify(message);
-      })
-      .finally(() => setLoading(false));
+  const visibleRepos = filterRepos(repos, filters.applied);
+  const dirty = !filtersEqual(filters.draft, filters.applied);
+  const totalStars = visibleRepos.reduce(
+    (sum, repo) => sum + repo.stargazersCount,
+    0,
+  );
+  const langCounts: Record<string, number> = {};
+  for (const repo of visibleRepos) {
+    if (repo.language) {
+      langCounts[repo.language] = (langCounts[repo.language] ?? 0) + 1;
+    }
   }
+  const topLang =
+    Object.entries(langCounts).sort((a, b) => b[1] - a[1])[0]?.[0] ?? '—';
+  const referenceTime = today.getTime();
+  const recentCount = visibleRepos.filter((repo) => {
+    if (!repo.pushedAt) return false;
+    return referenceTime - new Date(repo.pushedAt).getTime() < 7 * 86400000;
+  }).length;
 
   async function handleAnalyze() {
     setAnalyzing(true);
-    setError(null);
+    setAnalysisError(null);
     try {
       const { jobId } = await startAnalysis({
-        since: since || undefined,
-        languages: [...selectedLanguages],
+        since: filters.applied.since || undefined,
+        languages: [...filters.applied.languages],
       });
       onAnalysisStarted(jobId);
-    } catch (err: unknown) {
-      const msg = messageFor(err, 'Failed to start analysis');
-      setError(msg);
-      notify(msg);
+    } catch (error: unknown) {
+      const message = messageFor(error, 'Failed to start analysis');
+      setAnalysisError(message);
+      notify(message);
     } finally {
       setAnalyzing(false);
     }
@@ -153,11 +170,14 @@ export function RepositoriesPanel({
     day: 'numeric',
     year: 'numeric',
   });
+  const matchLabel = `${visibleRepos.length} ${
+    visibleRepos.length === 1 ? 'repo matches' : 'repos match'
+  }`;
 
   return (
     <PanelShell
       title={`Hello, ${user.username}`}
-      subtitle={`${repos.length} repos found`}
+      subtitle={`${repos.length} repos cached`}
       headerRight={
         <span className="inline-flex items-center gap-1.5 rounded-full bg-surface px-3 py-1.5 text-xs text-muted shadow-sm dark:border dark:border-border dark:shadow-none">
           <CalendarIcon className="h-3.5 w-3.5" />
@@ -165,10 +185,10 @@ export function RepositoriesPanel({
         </span>
       }
       loading={loading}
-      error={error}
+      error={blockingError}
       empty={repos.length === 0}
-      emptyMessage="No repositories found. Connect your GitHub account to get started."
-      onRetry={handleFilter}
+      emptyMessage="No repositories are available. Refresh from GitHub to sync them."
+      onRetry={refresh}
     >
       {access && access.selection !== 'all' && (
         <div className="mb-6 rounded-2xl border border-warning/30 bg-warning/10 px-4 py-3 text-sm text-fg">
@@ -196,58 +216,154 @@ export function RepositoriesPanel({
         </div>
       )}
 
-      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatTile icon={<RepoIcon />} label="Total repos" value={repos.length} />
-        <StatTile icon={<StarFilledIcon />} label="Total stars" value={totalStars} />
-        <StatTile icon={<CodeIcon />} label="Top language" value={topLang} />
-        <StatTile icon={<ClockIcon />} label="Recent pushes" value={recentCount} />
+      {refreshError && (
+        <div className="mb-6 rounded-xl border border-warning/30 bg-warning/10 px-4 py-3 text-sm text-fg">
+          {refreshError}
+        </div>
+      )}
+      {analysisError && (
+        <div className="mb-6 rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">
+          {analysisError}
+        </div>
+      )}
+      {filters.removed.length > 0 && (
+        <div className="mb-6 rounded-xl border border-warning/30 bg-warning/10 px-4 py-3 text-xs text-muted">
+          Removed unavailable languages:{' '}
+          {filters.removed.map((language) => language ?? 'Unknown').join(', ')}
+        </div>
+      )}
+
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <p className="text-xs text-muted">
+          {sync?.stale ? 'Cached data is stale' : 'Repository cache is fresh'}
+          {sync?.lastSyncedAt
+            ? ` · Synced ${new Date(sync.lastSyncedAt).toLocaleString()}`
+            : ''}
+        </p>
+        <button
+          type="button"
+          onClick={() => void refresh()}
+          disabled={refreshing}
+          className="rounded-lg border border-border px-4 py-2 text-sm text-muted transition-colors hover:bg-border disabled:opacity-50"
+        >
+          {refreshing ? 'Refreshing...' : 'Refresh from GitHub'}
+        </button>
       </div>
 
-      <div className="mb-4">
-        <LanguageFilter
-          languages={availableLanguages}
-          selected={selectedLanguages}
-          onChange={setSelectedLanguages}
+      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <StatTile
+          icon={<RepoIcon />}
+          label="Matching repos"
+          value={visibleRepos.length}
+        />
+        <StatTile
+          icon={<StarFilledIcon />}
+          label="Total stars"
+          value={totalStars}
+        />
+        <StatTile icon={<CodeIcon />} label="Top language" value={topLang} />
+        <StatTile
+          icon={<ClockIcon />}
+          label="Recent pushes"
+          value={recentCount}
         />
       </div>
 
-      <div className="mb-6 flex flex-wrap items-end gap-3">
-        <div className="flex-1">
-          <label className="mb-1 block text-xs text-muted">Oldest push date (optional)</label>
-          <input
-            type="date"
-            value={since}
-            onChange={(e) => setSince(e.target.value)}
-            className="w-full max-w-xs rounded-xl border border-border bg-surface px-3 py-2 text-sm text-fg focus:border-accent focus:outline-none"
-          />
+      <form
+        className="mb-6"
+        onSubmit={(event) => {
+          event.preventDefault();
+          setFilters((current) => ({
+            ...current,
+            applied: {
+              languages: new Set(current.draft.languages),
+              since: current.draft.since,
+            },
+            removed: [],
+          }));
+        }}
+      >
+        <LanguageFilter
+          languages={availableLanguages}
+          selected={filters.draft.languages}
+          onChange={(languages) =>
+            setFilters((current) => ({
+              ...current,
+              draft: { ...current.draft, languages },
+            }))
+          }
+        />
+        <div className="mt-4 flex flex-wrap items-end gap-3">
+          <div className="flex-1">
+            <label
+              htmlFor="oldest-push-date"
+              className="mb-1 block text-xs text-muted"
+            >
+              Oldest push date (optional)
+            </label>
+            <input
+              id="oldest-push-date"
+              type="date"
+              value={filters.draft.since}
+              onChange={(event) =>
+                setFilters((current) => ({
+                  ...current,
+                  draft: {
+                    ...current.draft,
+                    since: event.target.value,
+                  },
+                }))
+              }
+              className="w-full max-w-xs rounded-xl border border-border bg-surface px-3 py-2 text-sm text-fg focus:border-accent focus:outline-none"
+            />
+          </div>
+          {dirty && (
+            <span className="text-xs font-medium text-warning">
+              Unapplied changes
+            </span>
+          )}
+          <button
+            type="submit"
+            className="rounded-lg border border-border px-4 py-2 text-sm text-fg transition-colors hover:bg-border"
+          >
+            Apply filters
+          </button>
         </div>
+      </form>
+
+      <div className="mb-6 flex flex-wrap items-center gap-3">
+        <p className="text-sm font-medium text-fg">{matchLabel}</p>
         <button
-          onClick={handleFilter}
-          className="rounded-lg border border-border px-4 py-2 text-sm text-muted hover:bg-border transition-colors"
-        >
-          Filter
-        </button>
-        <button
-          onClick={handleAnalyze}
+          type="button"
+          onClick={() => void handleAnalyze()}
           disabled={
-            analyzing || repos.length === 0 || selectedLanguages.size === 0
+            analyzing ||
+            dirty ||
+            visibleRepos.length === 0 ||
+            filters.applied.languages.size === 0
           }
           className="rounded-full bg-accent px-5 py-2 text-sm font-medium text-white transition-colors hover:brightness-110 disabled:opacity-50"
         >
-          {analyzing ? 'Starting...' : 'Analyze repos'}
+          {analyzing ? 'Starting...' : 'Analyze selected repos'}
         </button>
         {selectedJobId && (
-          <p className="text-xs text-muted w-full">
+          <p className="w-full text-xs text-muted">
             Latest job: {selectedJobId.slice(0, 8)}...
           </p>
         )}
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        {repos.map((repo) => (
-          <RepoCard key={repo.githubId} repo={repo} />
-        ))}
-      </div>
+      {visibleRepos.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-border p-6 text-sm text-muted">
+          No repositories match the applied filters.
+        </div>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {visibleRepos.map((repo) => (
+            <RepoCard key={repo.githubId} repo={repo} />
+          ))}
+        </div>
+      )}
     </PanelShell>
   );
 }

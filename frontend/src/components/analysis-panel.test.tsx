@@ -25,6 +25,7 @@ const completedJob: JobListItem = {
   completedCount: 4,
   failedCount: 0,
   selectedLanguages: ['TypeScript', null],
+  selectedSince: '2026-01-01',
   createdAt: '2026-07-24T12:00:00Z',
   updatedAt: '2026-07-24T12:05:00Z',
 };
@@ -60,6 +61,7 @@ describe('AnalysisPanel history', () => {
 
     expect(screen.getByText('Recent jobs')).toBeVisible();
     expect(screen.getAllByText('TypeScript, Unknown')).toHaveLength(2);
+    expect(screen.getAllByText('Since 2026-01-01')).toHaveLength(2);
 
     await user.click(
       screen.getByRole('button', { name: /completed-job.*complete/i }),

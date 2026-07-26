@@ -21,6 +21,7 @@ const completeJob: AnalysisJob = {
   completedCount: 1,
   failedCount: 0,
   selectedLanguages: ['TypeScript'],
+  selectedSince: null,
   createdAt: '2026-07-25T12:00:00Z',
   updatedAt: '2026-07-25T12:05:00Z',
 };

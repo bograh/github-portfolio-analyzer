@@ -351,6 +351,11 @@ export function AnalysisPanel({
                 <span className="block truncate text-xs text-muted">
                   {languageLabel(historyJob.selectedLanguages)}
                 </span>
+                {historyJob.selectedSince && (
+                  <span className="block truncate text-xs text-muted">
+                    Since {historyJob.selectedSince}
+                  </span>
+                )}
               </span>
               <StatusBadge status={historyJob.status} />
               <span className="text-xs tabular-nums text-muted">

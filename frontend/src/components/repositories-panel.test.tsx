@@ -3,10 +3,10 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   getGithubAccess,
-  listRepos,
   startAnalysis,
   type Repo,
 } from '@/lib/api';
+import { useRepositoryCache } from '@/hooks/use-repository-cache';
 import { RepositoriesPanel } from './repositories-panel';
 import { ToastProvider } from './toast';
 
@@ -15,10 +15,13 @@ vi.mock('@/lib/api', async (importOriginal) => {
   return {
     ...actual,
     getGithubAccess: vi.fn(),
-    listRepos: vi.fn(),
     startAnalysis: vi.fn(),
   };
 });
+
+vi.mock('@/hooks/use-repository-cache', () => ({
+  useRepositoryCache: vi.fn(),
+}));
 
 const repos: Repo[] = [
   {
@@ -62,6 +65,8 @@ const repos: Repo[] = [
   },
 ];
 
+const refresh = vi.fn();
+
 function renderPanel(onAnalysisStarted = vi.fn()) {
   render(
     <ToastProvider>
@@ -83,92 +88,101 @@ function renderPanel(onAnalysisStarted = vi.fn()) {
 describe('RepositoriesPanel', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(listRepos).mockResolvedValue({ repos, hasMore: false });
+    vi.mocked(useRepositoryCache).mockReturnValue({
+      repos,
+      sync: {
+        lastSyncedAt: '2026-07-26T00:00:00.000Z',
+        stale: false,
+        refreshing: false,
+      },
+      loading: false,
+      refreshing: false,
+      blockingError: null,
+      refreshError: null,
+      refresh,
+    });
     vi.mocked(getGithubAccess).mockResolvedValue({
-      selection: 'selected',
-      installationUrl:
-        'https://github.com/apps/example/installations/new',
+      selection: 'all',
+      installationUrl: null,
     });
     vi.mocked(startAnalysis).mockResolvedValue({
       jobId: 'job-1',
-      candidateCount: 3,
+      candidateCount: 1,
     });
   });
 
-  it('submits every selected language and shows private access guidance', async () => {
+  it('applies draft languages before displaying and analyzing the selection', async () => {
     const user = userEvent.setup();
     const { onAnalysisStarted } = renderPanel();
+    await screen.findByRole('checkbox', { name: 'TypeScript' });
 
+    await user.click(screen.getByRole('button', { name: 'Clear languages' }));
+    await user.click(screen.getByRole('checkbox', { name: 'TypeScript' }));
+
+    expect(screen.getByText('golang')).toBeVisible();
+    expect(screen.getByText(/unapplied changes/i)).toBeVisible();
     expect(
-      await screen.findByRole('link', { name: /change github access/i }),
-    ).toHaveAttribute(
-      'href',
-      'https://github.com/apps/example/installations/new',
+      screen.getByRole('button', { name: 'Analyze selected repos' }),
+    ).toBeDisabled();
+
+    await user.click(screen.getByRole('button', { name: 'Apply filters' }));
+
+    expect(screen.queryByText('golang')).not.toBeInTheDocument();
+    expect(screen.getByText('1 repo matches')).toBeVisible();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Analyze selected repos' }),
     );
-    expect(screen.getByText('Private')).toBeVisible();
-
-    await user.click(screen.getByRole('button', { name: 'Analyze repos' }));
-
-    await waitFor(() => {
+    await waitFor(() =>
       expect(startAnalysis).toHaveBeenCalledWith({
         since: undefined,
-        languages: ['Go', 'TypeScript', null],
-      });
-    });
+        languages: ['TypeScript'],
+      }),
+    );
     expect(onAnalysisStarted).toHaveBeenCalledWith('job-1');
   });
 
-  it('disables analysis after clearing every language', async () => {
+  it('submits the applied oldest-push date', async () => {
     const user = userEvent.setup();
     renderPanel();
     await screen.findByRole('checkbox', { name: 'TypeScript' });
 
-    await user.click(screen.getByRole('button', { name: 'Clear languages' }));
+    await user.type(
+      screen.getByLabelText('Oldest push date (optional)'),
+      '2026-01-01',
+    );
+    await user.click(screen.getByRole('button', { name: 'Apply filters' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Analyze selected repos' }),
+    );
 
-    expect(screen.getByRole('button', { name: 'Analyze repos' })).toBeDisabled();
+    await waitFor(() =>
+      expect(startAnalysis).toHaveBeenCalledWith(
+        expect.objectContaining({ since: '2026-01-01' }),
+      ),
+    );
   });
 
-  it('offers to install a missing GitHub App', async () => {
-    vi.mocked(getGithubAccess).mockResolvedValue({
-      selection: 'missing',
-      installationUrl:
-        'https://github.com/apps/portfolioanalyzer/installations/new',
+  it('forces a GitHub refresh from the explicit action', async () => {
+    const user = userEvent.setup();
+    renderPanel();
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Refresh from GitHub' }),
+    );
+
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps cached cards visible when a background refresh fails', async () => {
+    vi.mocked(useRepositoryCache).mockReturnValue({
+      ...vi.mocked(useRepositoryCache)(),
+      refreshError: 'GitHub unavailable',
     });
 
     renderPanel();
 
-    expect(
-      await screen.findByRole('link', { name: /install github app/i }),
-    ).toHaveAttribute(
-      'href',
-      'https://github.com/apps/portfolioanalyzer/installations/new',
-    );
-  });
-
-  it('loads every repository page before deriving languages', async () => {
-    vi.mocked(listRepos)
-      .mockResolvedValueOnce({
-        repos: [repos[1]],
-        hasMore: true,
-      })
-      .mockResolvedValueOnce({
-        repos: [
-          {
-            ...repos[0],
-            githubId: 4,
-            name: 'rust',
-            fullName: 'octocat/rust',
-            language: 'Rust',
-          },
-        ],
-        hasMore: false,
-      });
-    renderPanel();
-
-    expect(
-      await screen.findByRole('checkbox', { name: 'Rust' }),
-    ).toBeChecked();
-    expect(listRepos).toHaveBeenNthCalledWith(1, 1, 100, undefined);
-    expect(listRepos).toHaveBeenNthCalledWith(2, 2, 100, undefined);
+    expect(await screen.findByText('GitHub unavailable')).toBeVisible();
+    expect(screen.getByText('typed')).toBeVisible();
   });
 });

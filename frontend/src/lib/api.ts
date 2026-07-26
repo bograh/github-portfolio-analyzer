@@ -93,6 +93,7 @@ export interface AnalysisJob {
   completedCount: number;
   failedCount: number;
   selectedLanguages: LanguageFilter[];
+  selectedSince: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -105,6 +106,7 @@ export interface JobListItem {
   completedCount: number;
   failedCount: number;
   selectedLanguages: LanguageFilter[];
+  selectedSince: string | null;
   createdAt: string;
   updatedAt: string;
 }

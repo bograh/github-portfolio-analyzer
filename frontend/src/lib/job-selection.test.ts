@@ -11,6 +11,7 @@ function job(status: AnalysisStatus, createdAt: string): JobListItem {
     completedCount: status === 'pass2_complete' ? 1 : 0,
     failedCount: 0,
     selectedLanguages: ['TypeScript'],
+    selectedSince: null,
     createdAt,
     updatedAt: createdAt,
   };
