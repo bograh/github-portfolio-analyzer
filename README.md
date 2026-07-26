@@ -44,6 +44,21 @@ The application explicitly requests all public and private repositories across
 owner, collaborator, and organization affiliations, but it cannot override the
 repository selection made in GitHub.
 
+## Repository cache and filters
+
+Repository metadata is cached per connected user in Postgres. Cached data is
+considered fresh for 15 minutes; stale data renders immediately while a
+background GitHub refresh runs. Use **Refresh from GitHub** to force a complete
+metadata reconciliation at any time.
+
+Repositories that are no longer accessible are marked unavailable for new
+analysis without deleting historical Results or exports.
+
+On the Repositories page, choose languages and an optional oldest-push date,
+then select **Apply filters**. Cards and summary statistics show that applied
+scope. **Analyze selected repos** uses the same cached selection and does not
+repeat the GitHub repository-list request.
+
 ## Verification
 
 ```sh

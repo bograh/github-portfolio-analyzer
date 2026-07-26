@@ -33,6 +33,21 @@ The frontend uses the access-status endpoint to explain when an installation
 is limited to selected repositories. A user with no private repositories is
 not treated as misconfigured merely because the private count is zero.
 
+## Repository cache
+
+Repository metadata is cached per user in Postgres. `GET /github/repos` reads
+only available cached rows; it never waits on GitHub. Cache state is returned
+with each page and becomes stale after 15 minutes.
+
+`POST /github/repos/refresh` claims a per-user refresh, retrieves every
+accessible GitHub repository page, and reconciles metadata transactionally.
+Missing repositories are marked unavailable rather than deleted so historical
+analysis rows remain readable.
+
+New analyses require one successful repository sync but may use stale cached
+data. Applied language and oldest-push-date filters are evaluated against the
+cache, and starting analysis does not perform another repository-list request.
+
 ## Analysis history and exports
 
 Every run is persisted in `analysis_jobs`; its generated repository results are
