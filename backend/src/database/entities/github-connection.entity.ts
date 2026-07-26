@@ -25,6 +25,9 @@ export class GithubConnection {
   @Column({ type: 'timestamptz', nullable: true })
   repoSyncStartedAt!: Date | null;
 
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  repoSyncToken!: string | null;
+
   @CreateDateColumn()
   installedAt!: Date;
 

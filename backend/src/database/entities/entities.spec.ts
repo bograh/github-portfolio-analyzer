@@ -26,7 +26,11 @@ describe('analysis persistence entities', () => {
 
   it('persists repository cache state', () => {
     expect(columnNames(GithubConnection)).toEqual(
-      expect.arrayContaining(['lastRepoSyncAt', 'repoSyncStartedAt']),
+      expect.arrayContaining([
+        'lastRepoSyncAt',
+        'repoSyncStartedAt',
+        'repoSyncToken',
+      ]),
     );
     expect(columnNames(Repo)).toContain('available');
   });

@@ -2,11 +2,15 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ApiError,
   listRepos,
   refreshRepos,
   type Repo,
   type RepoCacheState,
 } from '@/lib/api';
+
+const REFRESH_POLL_INTERVAL_MS = 1_000;
+const MAX_REFRESH_POLLS = 120;
 
 export interface RepositoryCacheView {
   repos: Repo[];
@@ -20,6 +24,13 @@ export interface RepositoryCacheView {
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Repository refresh failed';
+}
+
+function isRefreshConflict(error: unknown): boolean {
+  return (
+    (error instanceof ApiError && error.status === 409) ||
+    (error instanceof Error && /^API error 409:/.test(error.message))
+  );
 }
 
 async function loadEveryCachedRepo(): Promise<{
@@ -48,17 +59,56 @@ export function useRepositoryCache(): RepositoryCacheView {
   const [blockingError, setBlockingError] = useState<string | null>(null);
   const [refreshError, setRefreshError] = useState<string | null>(null);
   const reposRef = useRef<Repo[]>([]);
+  const syncRef = useRef<RepoCacheState | null>(null);
   const autoRefreshKey = useRef<string | null>(null);
+  const mountedRef = useRef(true);
+  const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const applySnapshot = useCallback(
     (snapshot: { repos: Repo[]; sync: RepoCacheState }) => {
       reposRef.current = snapshot.repos;
+      syncRef.current = snapshot.sync;
       setRepos(snapshot.repos);
       setSync(snapshot.sync);
       setBlockingError(null);
     },
     [],
   );
+
+  const waitForPollInterval = useCallback(
+    () =>
+      new Promise<void>((resolve) => {
+        pollTimerRef.current = setTimeout(() => {
+          pollTimerRef.current = null;
+          resolve();
+        }, REFRESH_POLL_INTERVAL_MS);
+      }),
+    [],
+  );
+
+  const pollUntilRefreshCompletes = useCallback(async () => {
+    for (let attempt = 0; attempt < MAX_REFRESH_POLLS; attempt += 1) {
+      await waitForPollInterval();
+      if (!mountedRef.current) return;
+      const snapshot = await loadEveryCachedRepo();
+      if (!mountedRef.current) return;
+      applySnapshot(snapshot);
+      if (!snapshot.sync.refreshing) return;
+    }
+    throw new Error('Repository refresh timed out');
+  }, [applySnapshot, waitForPollInterval]);
+
+  const reportRefreshFailure = useCallback((error: unknown) => {
+    const message = errorMessage(error);
+    if (
+      reposRef.current.length === 0 &&
+      syncRef.current?.lastSyncedAt === null
+    ) {
+      setBlockingError(message);
+    } else {
+      setRefreshError(message);
+    }
+  }, []);
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
@@ -67,33 +117,54 @@ export function useRepositoryCache(): RepositoryCacheView {
       await refreshRepos();
       applySnapshot(await loadEveryCachedRepo());
     } catch (error: unknown) {
-      const message = errorMessage(error);
-      if (reposRef.current.length === 0) {
-        setBlockingError(message);
+      if (isRefreshConflict(error)) {
+        try {
+          await pollUntilRefreshCompletes();
+        } catch (pollError: unknown) {
+          reportRefreshFailure(pollError);
+        }
       } else {
-        setRefreshError(message);
+        reportRefreshFailure(error);
       }
     } finally {
-      setRefreshing(false);
+      if (mountedRef.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  }, [applySnapshot]);
+  }, [applySnapshot, pollUntilRefreshCompletes, reportRefreshFailure]);
 
   useEffect(() => {
     let cancelled = false;
+    mountedRef.current = true;
     void loadEveryCachedRepo()
       .then((snapshot) => {
         if (cancelled) return;
         applySnapshot(snapshot);
-        setLoading(false);
         const key = snapshot.sync.lastSyncedAt ?? 'never';
+        if (snapshot.sync.refreshing) {
+          setLoading(snapshot.sync.lastSyncedAt === null);
+          setRefreshing(true);
+          void pollUntilRefreshCompletes()
+            .catch(reportRefreshFailure)
+            .finally(() => {
+              if (mountedRef.current) {
+                setLoading(false);
+                setRefreshing(false);
+              }
+            });
+          return;
+        }
         if (
           snapshot.sync.stale &&
-          !snapshot.sync.refreshing &&
           autoRefreshKey.current !== key
         ) {
           autoRefreshKey.current = key;
+          setLoading(snapshot.sync.lastSyncedAt === null);
           void refresh();
+          return;
         }
+        setLoading(false);
       })
       .catch((error: unknown) => {
         if (cancelled) return;
@@ -102,8 +173,18 @@ export function useRepositoryCache(): RepositoryCacheView {
       });
     return () => {
       cancelled = true;
+      mountedRef.current = false;
+      if (pollTimerRef.current) {
+        clearTimeout(pollTimerRef.current);
+        pollTimerRef.current = null;
+      }
     };
-  }, [applySnapshot, refresh]);
+  }, [
+    applySnapshot,
+    pollUntilRefreshCompletes,
+    refresh,
+    reportRefreshFailure,
+  ]);
 
   return {
     repos,

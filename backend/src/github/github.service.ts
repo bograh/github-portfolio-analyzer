@@ -8,8 +8,8 @@ import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Octokit } from 'octokit';
+import { randomUUID } from 'node:crypto';
 import { Repo } from '../database/entities/repo.entity';
-import { User } from '../database/entities/user.entity';
 import { GithubConnection } from '../database/entities/github-connection.entity';
 
 // Cap how long we're willing to block waiting for a rate-limit reset.
@@ -169,11 +169,12 @@ export class GithubService {
     accessToken: string,
   ): Promise<RepoRefreshResult> {
     const startedAt = new Date();
+    const claimToken = randomUUID();
     const cutoff = new Date(startedAt.getTime() - REPO_REFRESH_CLAIM_TTL_MS);
     const claim = await this.connectionRepo
       .createQueryBuilder()
       .update(GithubConnection)
-      .set({ repoSyncStartedAt: startedAt })
+      .set({ repoSyncStartedAt: startedAt, repoSyncToken: claimToken })
       .where('"userId" = :userId', { userId })
       .andWhere(
         '("repoSyncStartedAt" IS NULL OR "repoSyncStartedAt" < :cutoff)',
@@ -188,6 +189,13 @@ export class GithubService {
       const upstreamRepos = await this.fetchAllRepos(accessToken);
       const completedAt = new Date();
       await this.repoRepo.manager.transaction(async (manager) => {
+        const ownedClaim = await manager.findOne(GithubConnection, {
+          where: { userId, repoSyncToken: claimToken },
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (!ownedClaim) {
+          throw new ConflictException('Repository refresh claim expired');
+        }
         await manager.update(Repo, { ownerId: userId }, { available: false });
         if (upstreamRepos.length > 0) {
           await manager.upsert(
@@ -202,10 +210,11 @@ export class GithubService {
         }
         await manager.update(
           GithubConnection,
-          { userId },
+          { userId, repoSyncToken: claimToken },
           {
             lastRepoSyncAt: completedAt,
             repoSyncStartedAt: null,
+            repoSyncToken: null,
           },
         );
       });
@@ -214,7 +223,10 @@ export class GithubService {
         lastSyncedAt: completedAt.toISOString(),
       };
     } catch (error) {
-      await this.connectionRepo.update({ userId }, { repoSyncStartedAt: null });
+      await this.connectionRepo.update(
+        { userId, repoSyncToken: claimToken },
+        { repoSyncStartedAt: null, repoSyncToken: null },
+      );
       throw error;
     }
   }
@@ -358,50 +370,6 @@ export class GithubService {
       installationUrl:
         this.config.get<string>('GITHUB_APP_INSTALL_URL') ?? null,
     };
-  }
-
-  async fetchAndUpsertRepos(
-    user: User,
-    accessToken: string,
-    since?: string,
-  ): Promise<Repo[]> {
-    const allRepos: Repo[] = [];
-    let page = 1;
-    const perPage = 100;
-
-    while (true) {
-      const { repos } = await this.listRepos(accessToken, {
-        page,
-        perPage,
-        since,
-      });
-      if (repos.length === 0) break;
-
-      for (const repoData of repos) {
-        let repo: Repo | null = await this.repoRepo.findOne({
-          where: { githubId: repoData.githubId },
-          relations: { owner: true },
-        });
-
-        if (repo) {
-          Object.assign(repo, repoData);
-          repo.ownerId = user.id;
-        } else {
-          repo = this.repoRepo.create({
-            ...repoData,
-            ownerId: user.id,
-          } as Repo);
-        }
-
-        const saved = await this.repoRepo.save(repo);
-        allRepos.push(saved);
-      }
-
-      if (repos.length < perPage) break;
-      page++;
-    }
-
-    return allRepos;
   }
 
   /**

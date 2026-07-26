@@ -86,7 +86,6 @@ describe('AnalysisService', () => {
     };
 
     mockGithubService = {
-      fetchAndUpsertRepos: jest.fn(),
       fetchRepoContents: jest.fn(),
     };
 
@@ -250,7 +249,6 @@ describe('AnalysisService', () => {
         selectedLanguages: [null],
         selectedSince: null,
       });
-      expect(mockGithubService.fetchAndUpsertRepos).not.toHaveBeenCalled();
       expect(mockScoringService.scoreHeuristic).toHaveBeenCalledTimes(3);
 
       expect(result).toHaveProperty('jobId', 'job-1');

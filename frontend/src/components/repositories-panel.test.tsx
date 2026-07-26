@@ -185,4 +185,31 @@ describe('RepositoriesPanel', () => {
     expect(await screen.findByText('GitHub unavailable')).toBeVisible();
     expect(screen.getByText('typed')).toBeVisible();
   });
+
+  it('shows an explicit refresh action after a successful empty sync', async () => {
+    vi.mocked(useRepositoryCache).mockReturnValue({
+      repos: [],
+      sync: {
+        lastSyncedAt: '2026-07-26T00:00:00.000Z',
+        stale: false,
+        refreshing: false,
+      },
+      loading: false,
+      refreshing: false,
+      blockingError: null,
+      refreshError: null,
+      refresh,
+    });
+
+    renderPanel();
+
+    expect(
+      await screen.findByRole('button', { name: 'Refresh from GitHub' }),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        'No repositories are available. Refresh from GitHub to sync them.',
+      ),
+    ).toBeVisible();
+  });
 });

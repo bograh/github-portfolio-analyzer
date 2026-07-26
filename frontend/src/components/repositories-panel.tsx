@@ -186,7 +186,7 @@ export function RepositoriesPanel({
       }
       loading={loading}
       error={blockingError}
-      empty={repos.length === 0}
+      empty={false}
       emptyMessage="No repositories are available. Refresh from GitHub to sync them."
       onRetry={refresh}
     >
@@ -355,7 +355,9 @@ export function RepositoriesPanel({
 
       {visibleRepos.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-border p-6 text-sm text-muted">
-          No repositories match the applied filters.
+          {repos.length === 0
+            ? 'No repositories are available. Refresh from GitHub to sync them.'
+            : 'No repositories match the applied filters.'}
         </div>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">

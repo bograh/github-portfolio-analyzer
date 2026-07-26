@@ -7,7 +7,6 @@ import { Octokit } from 'octokit';
 import { GithubService } from './github.service';
 import type { CachedReposResponse } from './github.service';
 import { Repo } from '../database/entities/repo.entity';
-import { User } from '../database/entities/user.entity';
 import { GithubConnection } from '../database/entities/github-connection.entity';
 
 jest.mock('octokit', () => ({
@@ -19,6 +18,7 @@ describe('GithubService', () => {
   let mockRequest: jest.Mock;
 
   const transactionManager = {
+    findOne: jest.fn(),
     update: jest.fn(),
     upsert: jest.fn(),
   };
@@ -47,8 +47,23 @@ describe('GithubService', () => {
     createQueryBuilder: jest.fn(),
   };
 
+  function issuedClaim(): {
+    repoSyncStartedAt: Date;
+    repoSyncToken: string;
+  } {
+    const calls: unknown = claimBuilder.set.mock.calls;
+    const [[claim]] = calls as [
+      [{ repoSyncStartedAt: Date; repoSyncToken: string }],
+    ];
+    return claim;
+  }
+
   beforeEach(async () => {
     mockRequest = jest.fn();
+    transactionManager.findOne.mockResolvedValue({
+      userId: 'user-1',
+      repoSyncToken: 'owned-token',
+    });
     repoManager.transaction.mockImplementation(
       async (work: (manager: typeof transactionManager) => Promise<void>) =>
         work(transactionManager),
@@ -149,6 +164,19 @@ describe('GithubService', () => {
         '("repoSyncStartedAt" IS NULL OR "repoSyncStartedAt" < :cutoff)',
         expect.any(Object),
       );
+      const claim = issuedClaim();
+      expect(claim.repoSyncStartedAt).toBeInstanceOf(Date);
+      expect(claim.repoSyncToken).toEqual(expect.any(String));
+      expect(transactionManager.findOne).toHaveBeenCalledWith(
+        GithubConnection,
+        {
+          where: {
+            userId: 'user-1',
+            repoSyncToken: claim.repoSyncToken,
+          },
+          lock: { mode: 'pessimistic_write' },
+        },
+      );
       expect(transactionManager.update).toHaveBeenCalledWith(
         Repo,
         { ownerId: 'user-1' },
@@ -168,9 +196,10 @@ describe('GithubService', () => {
       );
       expect(transactionManager.update).toHaveBeenCalledWith(
         GithubConnection,
-        { userId: 'user-1' },
+        { userId: 'user-1', repoSyncToken: claim.repoSyncToken },
         expect.objectContaining({
           repoSyncStartedAt: null,
+          repoSyncToken: null,
         }),
       );
     });
@@ -183,10 +212,69 @@ describe('GithubService', () => {
       );
 
       expect(repoManager.transaction).not.toHaveBeenCalled();
+      const claim = issuedClaim();
       expect(mockConnectionRepo.update).toHaveBeenLastCalledWith(
-        { userId: 'user-1' },
-        { repoSyncStartedAt: null },
+        { userId: 'user-1', repoSyncToken: claim.repoSyncToken },
+        { repoSyncStartedAt: null, repoSyncToken: null },
       );
+    });
+
+    it('does not reconcile or clear a replacement worker claim', async () => {
+      mockRequest.mockResolvedValue({ data: [], headers: {} });
+      transactionManager.findOne.mockResolvedValue(null);
+
+      await expect(refreshCache('user-1', 'token')).rejects.toEqual(
+        new ConflictException('Repository refresh claim expired'),
+      );
+
+      expect(transactionManager.update).not.toHaveBeenCalledWith(
+        Repo,
+        expect.anything(),
+        expect.anything(),
+      );
+      const claim = issuedClaim();
+      expect(mockConnectionRepo.update).toHaveBeenCalledWith(
+        { userId: 'user-1', repoSyncToken: claim.repoSyncToken },
+        { repoSyncStartedAt: null, repoSyncToken: null },
+      );
+    });
+
+    it('fetches every GitHub page before reconciling the cache', async () => {
+      const pageOne = Array.from({ length: 100 }, (_, index) => ({
+        id: index + 1,
+        name: `repo-${index + 1}`,
+        full_name: `user/repo-${index + 1}`,
+        description: null,
+        language: 'TypeScript',
+        size: 10,
+        stargazers_count: 0,
+        fork: false,
+        archived: false,
+        private: false,
+        pushed_at: '2025-01-01T00:00:00Z',
+      }));
+      mockRequest
+        .mockResolvedValueOnce({ data: pageOne, headers: {} })
+        .mockResolvedValueOnce({
+          data: [
+            {
+              ...pageOne[0],
+              id: 101,
+              name: 'repo-101',
+              full_name: 'user/repo-101',
+            },
+          ],
+          headers: {},
+        });
+
+      await expect(refreshCache('user-1', 'token')).resolves.toMatchObject({
+        count: 101,
+      });
+      expect(mockRequest).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not expose the obsolete global repository upsert path', () => {
+      expect(service).not.toHaveProperty('fetchAndUpsertRepos');
     });
   });
 
@@ -301,86 +389,6 @@ describe('GithubService', () => {
         visibility: 'all',
         affiliation: 'owner,collaborator,organization_member',
       });
-    });
-  });
-
-  describe('fetchAndUpsertRepos', () => {
-    it('should fetch and upsert repos for a user', async () => {
-      const mockGitHubRepos = [
-        {
-          id: 1,
-          name: 'test-repo',
-          full_name: 'user/test-repo',
-          description: 'A test repo',
-          language: 'TypeScript',
-          size: 100,
-          stargazers_count: 5,
-          fork: false,
-          archived: false,
-          pushed_at: '2025-01-01T00:00:00Z',
-          owner: { id: 123, login: 'testuser' },
-        },
-      ];
-
-      mockRequest.mockResolvedValue({
-        data: mockGitHubRepos,
-        headers: {},
-      });
-
-      const user: User = {
-        id: 'user-1',
-        username: 'testuser',
-      } as User;
-
-      mockRepo.findOne.mockResolvedValue(null);
-      mockRepo.create.mockImplementation((data: Partial<Repo>) => data as Repo);
-      mockRepo.save.mockImplementation((repo: Repo) =>
-        Promise.resolve({ ...repo, id: 'repo-1' }),
-      );
-
-      const result = await service.fetchAndUpsertRepos(user, 'mock-token');
-      expect(Array.isArray(result)).toBe(true);
-      expect(result.length).toBeGreaterThan(0);
-    });
-
-    it('continues until GitHub returns a short page', async () => {
-      const pageOne = Array.from({ length: 100 }, (_, index) => ({
-        id: index + 1,
-        name: `repo-${index + 1}`,
-        full_name: `user/repo-${index + 1}`,
-        description: null,
-        language: 'TypeScript',
-        size: 10,
-        stargazers_count: 0,
-        fork: false,
-        archived: false,
-        private: index % 2 === 0,
-        pushed_at: '2025-01-01T00:00:00Z',
-      }));
-      const pageTwo = [
-        {
-          ...pageOne[0],
-          id: 101,
-          name: 'repo-101',
-          full_name: 'user/repo-101',
-        },
-      ];
-      mockRequest
-        .mockResolvedValueOnce({ data: pageOne, headers: {} })
-        .mockResolvedValueOnce({ data: pageTwo, headers: {} });
-      mockRepo.findOne.mockResolvedValue(null);
-      mockRepo.create.mockImplementation((data: Partial<Repo>) => data as Repo);
-      mockRepo.save.mockImplementation((repo: Repo) =>
-        Promise.resolve({ ...repo, id: `db-${repo.githubId}` }),
-      );
-
-      const result = await service.fetchAndUpsertRepos(
-        { id: 'user-1' } as User,
-        'mock-token',
-      );
-
-      expect(result).toHaveLength(101);
-      expect(mockRequest).toHaveBeenCalledTimes(2);
     });
   });
 
