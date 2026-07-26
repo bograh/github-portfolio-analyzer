@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { ConflictException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Octokit } from 'octokit';
 import { GithubService } from './github.service';
@@ -17,20 +18,47 @@ describe('GithubService', () => {
   let service: GithubService;
   let mockRequest: jest.Mock;
 
-  const mockRepo: Partial<Record<keyof Repository<Repo>, jest.Mock>> = {
+  const transactionManager = {
+    update: jest.fn(),
+    upsert: jest.fn(),
+  };
+  const repoManager = {
+    transaction: jest.fn(),
+  };
+  const claimBuilder = {
+    update: jest.fn(),
+    set: jest.fn(),
+    where: jest.fn(),
+    andWhere: jest.fn(),
+    execute: jest.fn(),
+  };
+  const mockRepo = {
     findOne: jest.fn(),
     findAndCount: jest.fn(),
     save: jest.fn(),
     create: jest.fn(),
+    manager: repoManager,
   };
   const mockConnectionRepo: Partial<
     Record<keyof Repository<GithubConnection>, jest.Mock>
   > = {
     findOne: jest.fn(),
+    update: jest.fn(),
+    createQueryBuilder: jest.fn(),
   };
 
   beforeEach(async () => {
     mockRequest = jest.fn();
+    repoManager.transaction.mockImplementation(
+      async (work: (manager: typeof transactionManager) => Promise<void>) =>
+        work(transactionManager),
+    );
+    claimBuilder.update.mockReturnValue(claimBuilder);
+    claimBuilder.set.mockReturnValue(claimBuilder);
+    claimBuilder.where.mockReturnValue(claimBuilder);
+    claimBuilder.andWhere.mockReturnValue(claimBuilder);
+    claimBuilder.execute.mockResolvedValue({ affected: 1 });
+    mockConnectionRepo.createQueryBuilder!.mockReturnValue(claimBuilder);
 
     (Octokit as unknown as jest.Mock).mockImplementation(() => ({
       request: mockRequest,
@@ -68,6 +96,100 @@ describe('GithubService', () => {
     jest.clearAllMocks();
   });
 
+  describe('refreshRepoCache', () => {
+    const refreshCache = (
+      userId: string,
+      accessToken: string,
+    ): Promise<{ count: number; lastSyncedAt: string }> =>
+      (
+        service as unknown as {
+          refreshRepoCache(
+            targetUserId: string,
+            targetAccessToken: string,
+          ): Promise<{ count: number; lastSyncedAt: string }>;
+        }
+      ).refreshRepoCache(userId, accessToken);
+
+    it('rejects a duplicate live refresh before calling GitHub', async () => {
+      claimBuilder.execute.mockResolvedValue({ affected: 0 });
+
+      await expect(refreshCache('user-1', 'token')).rejects.toEqual(
+        new ConflictException('Repository refresh already in progress'),
+      );
+      expect(mockRequest).not.toHaveBeenCalled();
+    });
+
+    it('reconciles a complete successful refresh for only the current user', async () => {
+      mockRequest.mockResolvedValue({
+        data: [
+          {
+            id: 1,
+            name: 'private-repo',
+            full_name: 'octocat/private-repo',
+            description: null,
+            language: 'TypeScript',
+            size: 10,
+            stargazers_count: 0,
+            fork: false,
+            archived: false,
+            private: true,
+            pushed_at: '2026-07-25T00:00:00Z',
+          },
+        ],
+        headers: {},
+      });
+
+      const result = await refreshCache('user-1', 'token');
+
+      expect(result.count).toBe(1);
+      expect(claimBuilder.where).toHaveBeenCalledWith('"userId" = :userId', {
+        userId: 'user-1',
+      });
+      expect(claimBuilder.andWhere).toHaveBeenCalledWith(
+        '("repoSyncStartedAt" IS NULL OR "repoSyncStartedAt" < :cutoff)',
+        expect.any(Object),
+      );
+      expect(transactionManager.update).toHaveBeenCalledWith(
+        Repo,
+        { ownerId: 'user-1' },
+        { available: false },
+      );
+      expect(transactionManager.upsert).toHaveBeenCalledWith(
+        Repo,
+        [
+          expect.objectContaining({
+            ownerId: 'user-1',
+            githubId: 1,
+            available: true,
+            private: true,
+          }),
+        ],
+        { conflictPaths: ['ownerId', 'githubId'] },
+      );
+      expect(transactionManager.update).toHaveBeenCalledWith(
+        GithubConnection,
+        { userId: 'user-1' },
+        expect.objectContaining({
+          repoSyncStartedAt: null,
+        }),
+      );
+    });
+
+    it('preserves cached rows when GitHub fails', async () => {
+      mockRequest.mockRejectedValue(new Error('GitHub unavailable'));
+
+      await expect(refreshCache('user-1', 'token')).rejects.toThrow(
+        'GitHub unavailable',
+      );
+
+      expect(repoManager.transaction).not.toHaveBeenCalled();
+      expect(mockConnectionRepo.update).toHaveBeenLastCalledWith(
+        { userId: 'user-1' },
+        { repoSyncStartedAt: null },
+      );
+    });
+  });
+
   describe('listCachedRepos', () => {
     const readCache = (
       userId: string,
@@ -89,16 +211,14 @@ describe('GithubService', () => {
     });
 
     it('returns a fresh user-scoped cached page without calling GitHub', async () => {
-      jest
-        .useFakeTimers()
-        .setSystemTime(new Date('2026-07-25T12:10:00Z'));
+      jest.useFakeTimers().setSystemTime(new Date('2026-07-25T12:10:00Z'));
       const syncedAt = new Date('2026-07-25T12:00:00Z');
       const cachedRepos = [{ id: 'repo-26', githubId: 26 }] as Repo[];
       mockConnectionRepo.findOne!.mockResolvedValue({
         lastRepoSyncAt: syncedAt,
         repoSyncStartedAt: null,
       });
-      mockRepo.findAndCount!.mockResolvedValue([cachedRepos, 51]);
+      mockRepo.findAndCount.mockResolvedValue([cachedRepos, 51]);
 
       await expect(readCache('user-1', 2, 25)).resolves.toEqual({
         repos: cachedRepos,
@@ -119,14 +239,12 @@ describe('GithubService', () => {
     });
 
     it('reports stale and actively refreshing cache state', async () => {
-      jest
-        .useFakeTimers()
-        .setSystemTime(new Date('2026-07-25T12:20:00Z'));
+      jest.useFakeTimers().setSystemTime(new Date('2026-07-25T12:20:00Z'));
       mockConnectionRepo.findOne!.mockResolvedValue({
         lastRepoSyncAt: new Date('2026-07-25T12:00:00Z'),
         repoSyncStartedAt: new Date('2026-07-25T12:19:00Z'),
       });
-      mockRepo.findAndCount!.mockResolvedValue([[], 0]);
+      mockRepo.findAndCount.mockResolvedValue([[], 0]);
 
       const result = await readCache('user-1', 1, 100);
 
@@ -214,11 +332,9 @@ describe('GithubService', () => {
         username: 'testuser',
       } as User;
 
-      mockRepo.findOne!.mockResolvedValue(null);
-      mockRepo.create!.mockImplementation(
-        (data: Partial<Repo>) => data as Repo,
-      );
-      mockRepo.save!.mockImplementation((repo: Repo) =>
+      mockRepo.findOne.mockResolvedValue(null);
+      mockRepo.create.mockImplementation((data: Partial<Repo>) => data as Repo);
+      mockRepo.save.mockImplementation((repo: Repo) =>
         Promise.resolve({ ...repo, id: 'repo-1' }),
       );
 
@@ -252,11 +368,9 @@ describe('GithubService', () => {
       mockRequest
         .mockResolvedValueOnce({ data: pageOne, headers: {} })
         .mockResolvedValueOnce({ data: pageTwo, headers: {} });
-      mockRepo.findOne!.mockResolvedValue(null);
-      mockRepo.create!.mockImplementation(
-        (data: Partial<Repo>) => data as Repo,
-      );
-      mockRepo.save!.mockImplementation((repo: Repo) =>
+      mockRepo.findOne.mockResolvedValue(null);
+      mockRepo.create.mockImplementation((data: Partial<Repo>) => data as Repo);
+      mockRepo.save.mockImplementation((repo: Repo) =>
         Promise.resolve({ ...repo, id: `db-${repo.githubId}` }),
       );
 

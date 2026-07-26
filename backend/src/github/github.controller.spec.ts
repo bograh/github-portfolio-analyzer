@@ -19,6 +19,7 @@ describe('GithubController', () => {
     getInstallationAccess: jest.fn(),
     listRepos: jest.fn(),
     listCachedRepos: jest.fn(),
+    refreshRepoCache: jest.fn(),
   };
   const authService = {
     decryptToken: jest.fn(),
@@ -114,11 +115,36 @@ describe('GithubController', () => {
 
     await controller.listRepos(request, { page: 2, perPage: 25 });
 
-    expect(githubService.listCachedRepos).toHaveBeenCalledWith(
-      'user-1',
-      2,
-      25,
-    );
+    expect(githubService.listCachedRepos).toHaveBeenCalledWith('user-1', 2, 25);
     expect(authService.decryptToken).not.toHaveBeenCalled();
+  });
+
+  it('refreshes repositories with the authenticated connection token', async () => {
+    userRepo.findOne.mockResolvedValue({ id: 'user-1' });
+    connectionRepo.findOne.mockResolvedValue({
+      encryptedAccessToken: 'encrypted',
+    });
+    authService.decryptToken.mockReturnValue('decrypted-token');
+    githubService.refreshRepoCache.mockResolvedValue({
+      count: 3,
+      lastSyncedAt: '2026-07-26T00:00:00.000Z',
+    });
+    const request = {
+      user: { sub: 'user-1', username: 'octocat' },
+    } as AuthenticatedRequest;
+    const refreshController = controller as GithubController & {
+      refreshRepos(
+        req: AuthenticatedRequest,
+      ): Promise<{ count: number; lastSyncedAt: string }>;
+    };
+
+    const result = await refreshController.refreshRepos(request);
+
+    expect(githubService.refreshRepoCache).toHaveBeenCalledWith(
+      'user-1',
+      'decrypted-token',
+    );
+    expect(result.count).toBe(3);
+    expect(JSON.stringify(result)).not.toContain('decrypted-token');
   });
 });

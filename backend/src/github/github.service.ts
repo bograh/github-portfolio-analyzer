@@ -1,4 +1,9 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -51,6 +56,11 @@ export interface CachedReposResponse {
   repos: Repo[];
   hasMore: boolean;
   sync: RepoCacheState;
+}
+
+export interface RepoRefreshResult {
+  count: number;
+  lastSyncedAt: string;
 }
 
 // Manifest / config files that describe a project's stack and dependencies.
@@ -152,6 +162,75 @@ export class GithubService {
       hasMore: page * perPage < total,
       sync: this.cacheState(connection),
     };
+  }
+
+  async refreshRepoCache(
+    userId: string,
+    accessToken: string,
+  ): Promise<RepoRefreshResult> {
+    const startedAt = new Date();
+    const cutoff = new Date(startedAt.getTime() - REPO_REFRESH_CLAIM_TTL_MS);
+    const claim = await this.connectionRepo
+      .createQueryBuilder()
+      .update(GithubConnection)
+      .set({ repoSyncStartedAt: startedAt })
+      .where('"userId" = :userId', { userId })
+      .andWhere(
+        '("repoSyncStartedAt" IS NULL OR "repoSyncStartedAt" < :cutoff)',
+        { cutoff },
+      )
+      .execute();
+    if (claim.affected !== 1) {
+      throw new ConflictException('Repository refresh already in progress');
+    }
+
+    try {
+      const upstreamRepos = await this.fetchAllRepos(accessToken);
+      const completedAt = new Date();
+      await this.repoRepo.manager.transaction(async (manager) => {
+        await manager.update(Repo, { ownerId: userId }, { available: false });
+        if (upstreamRepos.length > 0) {
+          await manager.upsert(
+            Repo,
+            upstreamRepos.map((repo) => ({
+              ...repo,
+              ownerId: userId,
+              available: true,
+            })),
+            { conflictPaths: ['ownerId', 'githubId'] },
+          );
+        }
+        await manager.update(
+          GithubConnection,
+          { userId },
+          {
+            lastRepoSyncAt: completedAt,
+            repoSyncStartedAt: null,
+          },
+        );
+      });
+      return {
+        count: upstreamRepos.length,
+        lastSyncedAt: completedAt.toISOString(),
+      };
+    } catch (error) {
+      await this.connectionRepo.update({ userId }, { repoSyncStartedAt: null });
+      throw error;
+    }
+  }
+
+  private async fetchAllRepos(accessToken: string): Promise<Partial<Repo>[]> {
+    const repos: Partial<Repo>[] = [];
+    for (let page = 1; ; page += 1) {
+      const result = await this.listRepos(accessToken, {
+        page,
+        perPage: 100,
+      });
+      repos.push(...result.repos);
+      if (!result.hasMore) {
+        return repos;
+      }
+    }
   }
 
   /**

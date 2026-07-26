@@ -1,6 +1,7 @@
 import {
   Controller,
   Get,
+  Post,
   Query,
   Req,
   UseGuards,
@@ -40,6 +41,16 @@ export class GithubController {
       query.page,
       query.perPage,
     );
+  }
+
+  @Post('repos/refresh')
+  @UseGuards(AuthGuard)
+  async refreshRepos(@Req() req: AuthenticatedRequest) {
+    const connection = await this.resolveConnection(req);
+    const accessToken = this.authService.decryptToken(
+      connection.encryptedAccessToken,
+    );
+    return this.githubService.refreshRepoCache(req.user.sub, accessToken);
   }
 
   @Get('rate-limit')
