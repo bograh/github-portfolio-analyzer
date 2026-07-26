@@ -4,8 +4,10 @@ import { Repository } from 'typeorm';
 import { ConfigService } from '@nestjs/config';
 import { Octokit } from 'octokit';
 import { GithubService } from './github.service';
+import type { CachedReposResponse } from './github.service';
 import { Repo } from '../database/entities/repo.entity';
 import { User } from '../database/entities/user.entity';
+import { GithubConnection } from '../database/entities/github-connection.entity';
 
 jest.mock('octokit', () => ({
   Octokit: jest.fn(),
@@ -17,8 +19,14 @@ describe('GithubService', () => {
 
   const mockRepo: Partial<Record<keyof Repository<Repo>, jest.Mock>> = {
     findOne: jest.fn(),
+    findAndCount: jest.fn(),
     save: jest.fn(),
     create: jest.fn(),
+  };
+  const mockConnectionRepo: Partial<
+    Record<keyof Repository<GithubConnection>, jest.Mock>
+  > = {
+    findOne: jest.fn(),
   };
 
   beforeEach(async () => {
@@ -45,6 +53,10 @@ describe('GithubService', () => {
           provide: getRepositoryToken(Repo),
           useValue: mockRepo,
         },
+        {
+          provide: getRepositoryToken(GithubConnection),
+          useValue: mockConnectionRepo,
+        },
       ],
     }).compile();
 
@@ -52,7 +64,78 @@ describe('GithubService', () => {
   });
 
   afterEach(() => {
+    jest.useRealTimers();
     jest.clearAllMocks();
+  });
+
+  describe('listCachedRepos', () => {
+    const readCache = (
+      userId: string,
+      page: number,
+      perPage: number,
+    ): Promise<CachedReposResponse> =>
+      (
+        service as unknown as {
+          listCachedRepos(
+            targetUserId: string,
+            targetPage: number,
+            targetPerPage: number,
+          ): Promise<CachedReposResponse>;
+        }
+      ).listCachedRepos(userId, page, perPage);
+
+    it('exposes a database-backed cached repository reader', () => {
+      expect(service).toHaveProperty('listCachedRepos');
+    });
+
+    it('returns a fresh user-scoped cached page without calling GitHub', async () => {
+      jest
+        .useFakeTimers()
+        .setSystemTime(new Date('2026-07-25T12:10:00Z'));
+      const syncedAt = new Date('2026-07-25T12:00:00Z');
+      const cachedRepos = [{ id: 'repo-26', githubId: 26 }] as Repo[];
+      mockConnectionRepo.findOne!.mockResolvedValue({
+        lastRepoSyncAt: syncedAt,
+        repoSyncStartedAt: null,
+      });
+      mockRepo.findAndCount!.mockResolvedValue([cachedRepos, 51]);
+
+      await expect(readCache('user-1', 2, 25)).resolves.toEqual({
+        repos: cachedRepos,
+        hasMore: true,
+        sync: {
+          lastSyncedAt: syncedAt.toISOString(),
+          stale: false,
+          refreshing: false,
+        },
+      });
+      expect(mockRepo.findAndCount).toHaveBeenCalledWith({
+        where: { ownerId: 'user-1', available: true },
+        order: { pushedAt: 'DESC', githubId: 'DESC' },
+        skip: 25,
+        take: 25,
+      });
+      expect(mockRequest).not.toHaveBeenCalled();
+    });
+
+    it('reports stale and actively refreshing cache state', async () => {
+      jest
+        .useFakeTimers()
+        .setSystemTime(new Date('2026-07-25T12:20:00Z'));
+      mockConnectionRepo.findOne!.mockResolvedValue({
+        lastRepoSyncAt: new Date('2026-07-25T12:00:00Z'),
+        repoSyncStartedAt: new Date('2026-07-25T12:19:00Z'),
+      });
+      mockRepo.findAndCount!.mockResolvedValue([[], 0]);
+
+      const result = await readCache('user-1', 1, 100);
+
+      expect(result.sync).toMatchObject({
+        stale: true,
+        refreshing: true,
+      });
+      expect(result.hasMore).toBe(false);
+    });
   });
 
   describe('listRepos', () => {

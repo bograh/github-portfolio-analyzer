@@ -1,14 +1,17 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Octokit } from 'octokit';
 import { Repo } from '../database/entities/repo.entity';
 import { User } from '../database/entities/user.entity';
+import { GithubConnection } from '../database/entities/github-connection.entity';
 
 // Cap how long we're willing to block waiting for a rate-limit reset.
 const MAX_RATE_LIMIT_WAIT_MS = 60_000;
 const MAX_RATE_LIMIT_RETRIES = 2;
+const REPO_CACHE_TTL_MS = 15 * 60 * 1000;
+const REPO_REFRESH_CLAIM_TTL_MS = 5 * 60 * 1000;
 
 interface ListReposOptions {
   page: number;
@@ -36,6 +39,18 @@ export interface RepoContents {
 export interface InstallationAccess {
   selection: 'all' | 'selected' | 'missing';
   installationUrl: string | null;
+}
+
+export interface RepoCacheState {
+  lastSyncedAt: string | null;
+  stale: boolean;
+  refreshing: boolean;
+}
+
+export interface CachedReposResponse {
+  repos: Repo[];
+  hasMore: boolean;
+  sync: RepoCacheState;
 }
 
 // Manifest / config files that describe a project's stack and dependencies.
@@ -95,8 +110,49 @@ export class GithubService {
   constructor(
     @InjectRepository(Repo)
     private readonly repoRepo: Repository<Repo>,
+    @InjectRepository(GithubConnection)
+    private readonly connectionRepo: Repository<GithubConnection>,
     private readonly config: ConfigService,
   ) {}
+
+  private cacheState(connection: GithubConnection): RepoCacheState {
+    const now = Date.now();
+    const lastSyncedAt = connection.lastRepoSyncAt;
+    const refreshStartedAt = connection.repoSyncStartedAt;
+    return {
+      lastSyncedAt: lastSyncedAt?.toISOString() ?? null,
+      stale:
+        lastSyncedAt === null ||
+        now - lastSyncedAt.getTime() >= REPO_CACHE_TTL_MS,
+      refreshing:
+        refreshStartedAt !== null &&
+        now - refreshStartedAt.getTime() < REPO_REFRESH_CLAIM_TTL_MS,
+    };
+  }
+
+  async listCachedRepos(
+    userId: string,
+    page: number,
+    perPage: number,
+  ): Promise<CachedReposResponse> {
+    const connection = await this.connectionRepo.findOne({
+      where: { userId },
+    });
+    if (!connection) {
+      throw new NotFoundException('No GitHub connection found');
+    }
+    const [repos, total] = await this.repoRepo.findAndCount({
+      where: { ownerId: userId, available: true },
+      order: { pushedAt: 'DESC', githubId: 'DESC' },
+      skip: (page - 1) * perPage,
+      take: perPage,
+    });
+    return {
+      repos,
+      hasMore: page * perPage < total,
+      sync: this.cacheState(connection),
+    };
+  }
 
   /**
    * Run an Octokit call, retrying on a primary rate-limit (403 with

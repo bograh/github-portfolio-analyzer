@@ -15,6 +15,7 @@ import { GithubConnection } from '../database/entities/github-connection.entity'
 import { AuthService } from '../auth/auth.service';
 import { User } from '../database/entities/user.entity';
 import type { AuthenticatedRequest } from '../auth/types';
+import { ListReposQueryDto } from './dto/list-repos-query.dto';
 
 @Controller('github')
 export class GithubController {
@@ -32,16 +33,13 @@ export class GithubController {
   @UseGuards(AuthGuard)
   async listRepos(
     @Req() req: AuthenticatedRequest,
-    @Query('page') page?: string,
-    @Query('perPage') perPage?: string,
-    @Query('since') since?: string,
+    @Query() query: ListReposQueryDto,
   ) {
-    const accessToken = await this.resolveAccessToken(req);
-    return this.githubService.listRepos(accessToken, {
-      page: page ? parseInt(page, 10) : 1,
-      perPage: perPage ? parseInt(perPage, 10) : 100,
-      since,
-    });
+    return this.githubService.listCachedRepos(
+      req.user.sub,
+      query.page,
+      query.perPage,
+    );
   }
 
   @Get('rate-limit')

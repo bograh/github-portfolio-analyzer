@@ -17,6 +17,8 @@ describe('GithubController', () => {
   let controller: GithubController;
   const githubService = {
     getInstallationAccess: jest.fn(),
+    listRepos: jest.fn(),
+    listCachedRepos: jest.fn(),
   };
   const authService = {
     decryptToken: jest.fn(),
@@ -93,5 +95,30 @@ describe('GithubController', () => {
       installationUrl: null,
     });
     expect(githubService.getInstallationAccess).not.toHaveBeenCalled();
+  });
+
+  it('lists cached repositories without decrypting the GitHub token', async () => {
+    userRepo.findOne.mockResolvedValue({ id: 'user-1' });
+    connectionRepo.findOne.mockResolvedValue({
+      encryptedAccessToken: 'encrypted',
+    });
+    githubService.listRepos.mockResolvedValue({ repos: [], hasMore: false });
+    githubService.listCachedRepos.mockResolvedValue({
+      repos: [],
+      hasMore: false,
+      sync: { lastSyncedAt: null, stale: true, refreshing: false },
+    });
+    const request = {
+      user: { sub: 'user-1', username: 'octocat' },
+    } as AuthenticatedRequest;
+
+    await controller.listRepos(request, { page: 2, perPage: 25 });
+
+    expect(githubService.listCachedRepos).toHaveBeenCalledWith(
+      'user-1',
+      2,
+      25,
+    );
+    expect(authService.decryptToken).not.toHaveBeenCalled();
   });
 });
