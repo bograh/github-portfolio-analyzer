@@ -13,6 +13,7 @@ import { GithubConnection } from '../database/entities/github-connection.entity'
 import { GithubModule } from '../github/github.module';
 import { ScoringModule } from '../scoring/scoring.module';
 import { AuthModule } from '../auth/auth.module';
+import { CandidateStateService } from './candidate-state.service';
 
 @Module({
   imports: [
@@ -29,7 +30,7 @@ import { AuthModule } from '../auth/auth.module';
     AuthModule,
   ],
   controllers: [AnalysisController],
-  providers: [AnalysisService, LlmService],
-  exports: [AnalysisService],
+  providers: [AnalysisService, CandidateStateService, LlmService],
+  exports: [AnalysisService, CandidateStateService],
 })
 export class AnalysisModule {}
