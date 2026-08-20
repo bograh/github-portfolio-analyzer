@@ -10,6 +10,7 @@ import { AnalysisModule } from './analysis/analysis.module';
 import { ScoringModule } from './scoring/scoring.module';
 import { JobsModule } from './jobs/jobs.module';
 import { validateEnv } from './common/env.validation';
+import { HealthModule } from './health/health.module';
 
 @Module({
   imports: [
@@ -39,6 +40,7 @@ import { validateEnv } from './common/env.validation';
     AnalysisModule,
     ScoringModule,
     JobsModule,
+    HealthModule,
   ],
   controllers: [AppController],
   providers: [AppService],
