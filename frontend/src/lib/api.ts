@@ -1,25 +1,57 @@
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
+export type ApiFailureKind =
+  | 'unauthenticated'
+  | 'forbidden'
+  | 'invalid'
+  | 'rate_limited'
+  | 'server'
+  | 'network'
+  | 'timeout'
+  | 'aborted';
+
 export class ApiError extends Error {
   constructor(
     public readonly status: number,
+    public readonly kind: ApiFailureKind,
     body: string,
+    public readonly retryAfterSeconds?: number,
   ) {
-    super(`API error ${status}: ${body}`);
+    super(`API error ${status}: ${body.slice(0, 500)}`);
     this.name = 'ApiError';
   }
 }
 
+export function isRetryableReadError(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    (error.kind === 'rate_limited' ||
+      error.kind === 'server' ||
+      error.kind === 'network' ||
+      error.kind === 'timeout')
+  );
+}
+
 async function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, {
-    credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
-    ...options,
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}${path}`, {
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      ...options,
+    });
+  } catch (error) {
+    throw classifyFetchError(error, options?.signal);
+  }
 
   if (!res.ok) {
     const text = await res.text().catch(() => '');
-    throw new ApiError(res.status, text);
+    throw new ApiError(
+      res.status,
+      classifyStatus(res.status),
+      text,
+      parseRetryAfter(res.headers.get('Retry-After')),
+    );
   }
 
   if (res.status === 204) return undefined as T;
@@ -67,9 +99,39 @@ export interface RepoRefreshResponse {
 export async function checkAuth(): Promise<User | null> {
   try {
     return await apiFetch<User>('/auth/me');
-  } catch {
-    return null;
+  } catch (error) {
+    if (error instanceof ApiError && error.kind === 'unauthenticated') {
+      return null;
+    }
+    throw error;
   }
+}
+
+function classifyStatus(status: number): ApiFailureKind {
+  if (status === 401) return 'unauthenticated';
+  if (status === 403) return 'forbidden';
+  if (status === 429) return 'rate_limited';
+  if (status >= 400 && status < 500) return 'invalid';
+  return 'server';
+}
+
+function parseRetryAfter(value: string | null): number | undefined {
+  if (value === null || !/^\d+$/.test(value)) return undefined;
+  const seconds = Number(value);
+  return Number.isSafeInteger(seconds) ? Math.min(seconds, 60) : undefined;
+}
+
+function classifyFetchError(
+  error: unknown,
+  signal?: AbortSignal | null,
+): ApiError {
+  if (signal?.aborted) {
+    return new ApiError(0, 'aborted', 'Request was cancelled');
+  }
+  if (error instanceof DOMException && error.name === 'TimeoutError') {
+    return new ApiError(0, 'timeout', 'Request timed out');
+  }
+  return new ApiError(0, 'network', 'Network request failed');
 }
 
 export async function listRepos(
