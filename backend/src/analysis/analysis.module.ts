@@ -14,6 +14,7 @@ import { GithubModule } from '../github/github.module';
 import { ScoringModule } from '../scoring/scoring.module';
 import { AuthModule } from '../auth/auth.module';
 import { CandidateStateService } from './candidate-state.service';
+import { AnalysisCandidate } from '../database/entities/analysis-candidate.entity';
 
 @Module({
   imports: [
@@ -23,6 +24,7 @@ import { CandidateStateService } from './candidate-state.service';
       RepoAnalysis,
       User,
       GithubConnection,
+      AnalysisCandidate,
     ]),
     BullModule.registerQueue({ name: PASS2_QUEUE }),
     GithubModule,

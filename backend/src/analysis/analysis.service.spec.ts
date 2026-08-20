@@ -11,6 +11,7 @@ import { AnalysisJob } from '../database/entities/analysis-job.entity';
 import { Repo } from '../database/entities/repo.entity';
 import { RepoAnalysis } from '../database/entities/repo-analysis.entity';
 import { GithubConnection } from '../database/entities/github-connection.entity';
+import { AnalysisCandidate } from '../database/entities/analysis-candidate.entity';
 import { GithubService } from '../github/github.service';
 import { ScoringService } from '../scoring/scoring.service';
 import { LlmService } from './llm.service';
@@ -28,6 +29,9 @@ describe('AnalysisService', () => {
   >;
   let mockConnectionRepo: Partial<
     Record<keyof Repository<GithubConnection>, jest.Mock>
+  >;
+  let mockCandidateRepo: Partial<
+    Record<keyof Repository<AnalysisCandidate>, jest.Mock>
   >;
   let mockQueue: { addBulk: jest.Mock };
   let lastEnqueued: Array<{ opts: { jobId?: string } }>;
@@ -83,6 +87,7 @@ describe('AnalysisService', () => {
     mockConnectionRepo = {
       findOne: jest.fn(),
     };
+    mockCandidateRepo = { find: jest.fn().mockResolvedValue([]) };
 
     mockQueue = {
       addBulk: jest.fn((jobs: Array<{ opts: { jobId?: string } }>) => {
@@ -139,6 +144,10 @@ describe('AnalysisService', () => {
         {
           provide: getRepositoryToken(GithubConnection),
           useValue: mockConnectionRepo,
+        },
+        {
+          provide: getRepositoryToken(AnalysisCandidate),
+          useValue: mockCandidateRepo,
         },
         {
           provide: getQueueToken(PASS2_QUEUE),
@@ -664,6 +673,41 @@ describe('AnalysisService', () => {
     });
   });
 
+  describe('getJob', () => {
+    it('includes only sanitized candidate failure details for the job owner', async () => {
+      mockJobRepo.findOne!.mockResolvedValue({
+        id: 'job-1',
+        userId: 'user-1',
+        status: 'pass2_started',
+        candidateCount: 2,
+        totalRepos: 2,
+        completedCount: 0,
+        failedCount: 1,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+      mockCandidateRepo.find!.mockResolvedValue([
+        {
+          repoId: 'repo-1',
+          status: 'failed',
+          failureCategory: 'worker_failed',
+          failureMessage: 'Provider request failed',
+        },
+      ]);
+
+      const job = await service.getJob('job-1', 'user-1');
+
+      expect(job.candidates).toEqual([
+        {
+          repoId: 'repo-1',
+          status: 'failed',
+          failureCategory: 'worker_failed',
+          failureMessage: 'Provider request failed',
+        },
+      ]);
+    });
+  });
+
   describe('togglePin', () => {
     it('pins an unpinned analysis when under the cap', async () => {
       mockRepoAnalysisRepo.findOne!.mockResolvedValue({
@@ -865,6 +909,7 @@ describe('AnalysisService', () => {
         updatedAt: mockJob.updatedAt,
         selectedLanguages: ['TypeScript'],
         selectedSince: '2026-01-01',
+        candidates: [],
       });
     });
 

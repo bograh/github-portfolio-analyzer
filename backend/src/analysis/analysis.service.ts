@@ -21,6 +21,7 @@ import type { RepoContext } from './dto/analysis.dto';
 import { PASS2_QUEUE, type Pass2JobData } from './pass2.constants';
 import type { RankedRepo } from '../scoring/dto/score.dto';
 import { CandidateStateService } from './candidate-state.service';
+import { AnalysisCandidate } from '../database/entities/analysis-candidate.entity';
 
 export type ResultsSort =
   'compositeScore' | 'complexityScore' | 'resumeReadinessScore' | 'name';
@@ -41,6 +42,8 @@ export class AnalysisService {
     private readonly analysisRepo: Repository<RepoAnalysis>,
     @InjectRepository(GithubConnection)
     private readonly connectionRepo: Repository<GithubConnection>,
+    @InjectRepository(AnalysisCandidate)
+    private readonly candidateRepo: Repository<AnalysisCandidate>,
     @InjectQueue(PASS2_QUEUE)
     private readonly pass2Queue: Queue<Pass2JobData>,
     private readonly githubService: GithubService,
@@ -586,8 +589,19 @@ export class AnalysisService {
     updatedAt: Date;
     selectedLanguages: Array<string | null>;
     selectedSince: string | null;
+    candidates: Array<{
+      repoId: string;
+      status: string;
+      failureCategory: string | null;
+      failureMessage: string | null;
+    }>;
   }> {
     const job = await this.findOwnedJob(jobId, userId);
+    const candidates = await this.candidateRepo.find({
+      where: { jobId },
+      select: ['repoId', 'status', 'failureCategory', 'failureMessage'],
+      order: { createdAt: 'ASC' },
+    });
     return {
       id: job.id,
       status: job.status,
@@ -599,6 +613,12 @@ export class AnalysisService {
       updatedAt: job.updatedAt,
       selectedLanguages: job.selectedLanguages ?? [],
       selectedSince: job.selectedSince ?? null,
+      candidates: candidates.map((candidate) => ({
+        repoId: candidate.repoId,
+        status: candidate.status,
+        failureCategory: candidate.failureCategory,
+        failureMessage: candidate.failureMessage,
+      })),
     };
   }
 
