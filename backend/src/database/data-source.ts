@@ -5,6 +5,7 @@ import { GithubConnection } from './entities/github-connection.entity';
 import { Repo } from './entities/repo.entity';
 import { RepoAnalysis } from './entities/repo-analysis.entity';
 import { AnalysisJob } from './entities/analysis-job.entity';
+import { AnalysisConsent } from './entities/analysis-consent.entity';
 
 /**
  * Standalone DataSource used by the TypeORM CLI (migration:generate/run/revert)
@@ -17,7 +18,14 @@ export const AppDataSource = new DataSource({
   url:
     process.env.DATABASE_URL ??
     'postgres://postgres:postgres@localhost:5432/gpa',
-  entities: [User, GithubConnection, Repo, RepoAnalysis, AnalysisJob],
+  entities: [
+    User,
+    GithubConnection,
+    Repo,
+    RepoAnalysis,
+    AnalysisJob,
+    AnalysisConsent,
+  ],
   migrations: [__dirname + '/migrations/*.{ts,js}'],
   synchronize: false,
 });

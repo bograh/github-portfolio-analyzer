@@ -8,6 +8,9 @@ import { AuthGuard } from './auth.guard';
 import { OAuthStateService } from './oauth-state.service';
 import { User } from '../database/entities/user.entity';
 import { GithubConnection } from '../database/entities/github-connection.entity';
+import { AnalysisConsent } from '../database/entities/analysis-consent.entity';
+import { ConsentService } from './consent.service';
+import { ConsentController } from './consent.controller';
 
 @Module({
   imports: [
@@ -19,10 +22,16 @@ import { GithubConnection } from '../database/entities/github-connection.entity'
         signOptions: { expiresIn: '7d' },
       }),
     }),
-    TypeOrmModule.forFeature([User, GithubConnection]),
+    TypeOrmModule.forFeature([User, GithubConnection, AnalysisConsent]),
   ],
-  controllers: [AuthController],
-  providers: [AuthService, AuthGuard, OAuthStateService],
-  exports: [AuthService, AuthGuard, OAuthStateService, JwtModule],
+  controllers: [AuthController, ConsentController],
+  providers: [AuthService, AuthGuard, OAuthStateService, ConsentService],
+  exports: [
+    AuthService,
+    AuthGuard,
+    OAuthStateService,
+    ConsentService,
+    JwtModule,
+  ],
 })
 export class AuthModule {}

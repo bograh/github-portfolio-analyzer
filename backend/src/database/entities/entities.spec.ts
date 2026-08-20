@@ -2,6 +2,7 @@ import { getMetadataArgsStorage } from 'typeorm';
 import { AnalysisJob } from './analysis-job.entity';
 import { GithubConnection } from './github-connection.entity';
 import { Repo } from './repo.entity';
+import { AnalysisConsent } from './analysis-consent.entity';
 
 function columnNames(target: object): string[] {
   return getMetadataArgsStorage()
@@ -41,5 +42,17 @@ describe('analysis persistence entities', () => {
 
   it('persists the applied oldest-push filter', () => {
     expect(columnNames(AnalysisJob)).toContain('selectedSince');
+  });
+
+  it('persists one private-analysis consent decision per user', () => {
+    expect(columnNames(AnalysisConsent)).toEqual(
+      expect.arrayContaining([
+        'userId',
+        'privateAnalysisEnabled',
+        'acceptedAt',
+        'policyVersion',
+      ]),
+    );
+    expect(indexProperties(AnalysisConsent)).toContainEqual(['userId']);
   });
 });
