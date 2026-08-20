@@ -11,6 +11,10 @@ import { Octokit } from 'octokit';
 import { randomUUID } from 'node:crypto';
 import { Repo } from '../database/entities/repo.entity';
 import { GithubConnection } from '../database/entities/github-connection.entity';
+import {
+  type ExclusionReason,
+  SourceSafetyPolicy,
+} from './source-safety-policy';
 
 // Cap how long we're willing to block waiting for a rate-limit reset.
 const MAX_RATE_LIMIT_WAIT_MS = 60_000;
@@ -39,6 +43,7 @@ export interface RepoContents {
   readme: string | null;
   manifestFiles: RepoFile[];
   sampledSourceFiles: RepoFile[];
+  excludedFiles?: Partial<Record<ExclusionReason, number>>;
 }
 
 export interface InstallationAccess {
@@ -452,11 +457,22 @@ export class GithubService {
     repo: string,
   ): Promise<RepoContents> {
     const tree = await this.fetchFileTree(accessToken, owner, repo);
-    const blobs = tree.filter(
-      (n) => n.type === 'blob' && n.size <= MAX_FILE_BYTES,
-    );
+    const safetyPolicy = new SourceSafetyPolicy(MAX_FILE_BYTES);
+    const excludedFiles: Partial<Record<ExclusionReason, number>> = {};
+    const exclude = (reason: ExclusionReason) => {
+      excludedFiles[reason] = (excludedFiles[reason] ?? 0) + 1;
+    };
+    const blobs = tree.filter((node) => {
+      if (node.type !== 'blob') return false;
+      const reason = safetyPolicy.classify(node.path, node.size);
+      if (reason) {
+        exclude(reason);
+        return false;
+      }
+      return true;
+    });
 
-    const readme = await this.fetchReadme(accessToken, owner, repo);
+    const readme = await this.fetchReadme(accessToken, owner, repo, safetyPolicy, exclude);
 
     const isManifest = (path: string) =>
       MANIFEST_FILES.has(basename(path).toLowerCase());
@@ -487,21 +503,27 @@ export class GithubService {
       owner,
       repo,
       manifestNodes.map((n) => n.path),
+      safetyPolicy,
+      exclude,
     );
     const sampledSourceFiles = await this.fetchFiles(
       accessToken,
       owner,
       repo,
       sourceNodes.map((n) => n.path),
+      safetyPolicy,
+      exclude,
     );
 
-    return { readme, manifestFiles, sampledSourceFiles };
+    return { readme, manifestFiles, sampledSourceFiles, excludedFiles };
   }
 
   private async fetchReadme(
     accessToken: string,
     owner: string,
     repo: string,
+    safetyPolicy: SourceSafetyPolicy,
+    exclude: (reason: ExclusionReason) => void,
   ): Promise<string | null> {
     const octokit = new Octokit({ auth: accessToken });
     try {
@@ -509,7 +531,17 @@ export class GithubService {
         octokit.request('GET /repos/{owner}/{repo}/readme', { owner, repo }),
       );
       if (!response.data.content) return null;
-      return Buffer.from(response.data.content, 'base64').toString('utf-8');
+      const content = Buffer.from(response.data.content, 'base64').toString('utf-8');
+      const reason = safetyPolicy.classify(
+        'README.md',
+        Buffer.byteLength(content, 'utf8'),
+        content,
+      );
+      if (reason) {
+        exclude(reason);
+        return null;
+      }
+      return content;
     } catch {
       return null;
     }
@@ -520,6 +552,8 @@ export class GithubService {
     owner: string,
     repo: string,
     paths: string[],
+    safetyPolicy: SourceSafetyPolicy,
+    exclude: (reason: ExclusionReason) => void,
   ): Promise<RepoFile[]> {
     const files: RepoFile[] = [];
     for (const path of paths) {
@@ -530,6 +564,15 @@ export class GithubService {
         path,
       );
       if (content !== null) {
+        const reason = safetyPolicy.classify(
+          path,
+          Buffer.byteLength(content, 'utf8'),
+          content,
+        );
+        if (reason) {
+          exclude(reason);
+          continue;
+        }
         files.push({ path, content });
       }
     }
