@@ -116,4 +116,40 @@ describe('AnalysisPanel history', () => {
     await waitFor(() => expect(getJob).toHaveBeenCalledWith(completedJob.id));
     expect(onViewResults).not.toHaveBeenCalled();
   });
+
+  it('shows sanitized failed candidate details and offers a retry', async () => {
+    const failedJob: AnalysisJob = {
+      ...completedJob,
+      status: 'failed',
+      failedCount: 1,
+      candidates: [
+        {
+          repoId: 'repo-1',
+          status: 'failed',
+          failureCategory: 'provider',
+          failureMessage: 'The AI provider was temporarily unavailable.',
+        },
+      ],
+    };
+    vi.mocked(getJob).mockResolvedValue(failedJob);
+
+    render(
+      <ToastProvider>
+        <AnalysisPanel
+          jobId={failedJob.id}
+          jobs={[failedJob]}
+          onSelectJob={vi.fn()}
+          onViewResults={vi.fn()}
+          onHistoryChange={vi.fn()}
+        />
+      </ToastProvider>,
+    );
+
+    expect(await screen.findByText('Failed repositories')).toBeVisible();
+    expect(screen.getByText('provider')).toBeVisible();
+    expect(
+      screen.getByText('The AI provider was temporarily unavailable.'),
+    ).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeVisible();
+  });
 });

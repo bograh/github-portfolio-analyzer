@@ -157,6 +157,13 @@ export type AnalysisStatus =
   | 'failed'
   | 'cancelled';
 
+export interface AnalysisCandidate {
+  repoId: string;
+  status: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
+  failureCategory: string | null;
+  failureMessage: string | null;
+}
+
 export interface AnalysisJob {
   id: string;
   status: AnalysisStatus;
@@ -168,6 +175,7 @@ export interface AnalysisJob {
   selectedSince: string | null;
   createdAt: string;
   updatedAt: string;
+  candidates?: AnalysisCandidate[];
 }
 
 export interface JobListItem {

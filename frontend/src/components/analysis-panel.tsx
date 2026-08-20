@@ -195,6 +195,10 @@ export function AnalysisPanel({
     selectedJob?.status === 'pass2_started'
       ? `${selectedJob.completedCount + selectedJob.failedCount} / ${selectedJob.candidateCount} repos`
       : '';
+  const failedCandidates =
+    selectedJob?.candidates?.filter(
+      (candidate) => candidate.status === 'failed',
+    ) ?? [];
 
   return (
     <PanelShell
@@ -288,6 +292,43 @@ export function AnalysisPanel({
               value={selectedJob.failedCount}
             />
           </div>
+
+          {failedCandidates.length > 0 && (
+            <section
+              className="mb-6 rounded-2xl border border-danger/30 bg-danger/10 p-4"
+              aria-labelledby="failed-repositories-heading"
+            >
+              <h2
+                id="failed-repositories-heading"
+                className="text-sm font-medium text-fg"
+              >
+                Failed repositories
+              </h2>
+              <p className="mt-1 text-xs text-muted">
+                Retry this analysis to attempt these repositories again.
+              </p>
+              <ul className="mt-3 space-y-2">
+                {failedCandidates.map((candidate) => (
+                  <li
+                    key={candidate.repoId}
+                    className="rounded-xl bg-surface px-3 py-2 text-xs"
+                  >
+                    <p className="font-medium text-fg">{candidate.repoId}</p>
+                    {candidate.failureCategory && (
+                      <p className="mt-1 text-muted">
+                        {candidate.failureCategory}
+                      </p>
+                    )}
+                    {candidate.failureMessage && (
+                      <p className="mt-1 text-muted">
+                        {candidate.failureMessage}
+                      </p>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
           {isRunning && queueStats && (
             <div className="rounded-2xl bg-surface p-4 shadow-sm dark:border dark:border-border dark:shadow-none">
