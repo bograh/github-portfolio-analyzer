@@ -66,6 +66,15 @@ export function validateEnv(
     );
   }
 
+  for (const key of ['LLM_MAX_FILE_BYTES', 'LLM_MAX_PROMPT_BYTES']) {
+    const value = config[key];
+    if (value === undefined || value === '') continue;
+    const parsed = Number(value);
+    if (!Number.isInteger(parsed) || parsed <= 0) {
+      throw new Error(`${key} must be a positive integer`);
+    }
+  }
+
   const keyPath = config['GITHUB_APP_PRIVATE_KEY'] as string | undefined;
   if (keyPath) {
     const resolvedPath = resolve(keyPath);

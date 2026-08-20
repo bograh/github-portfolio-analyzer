@@ -100,4 +100,13 @@ describe('validateEnv', () => {
       }),
     ).toThrow(/base64-encoded 32-byte key/);
   });
+
+  it('requires positive integer LLM prompt budgets when configured', () => {
+    expect(() =>
+      validateEnv({ ...OPENAI_ENV, LLM_MAX_FILE_BYTES: '0' }),
+    ).toThrow(/LLM_MAX_FILE_BYTES must be a positive integer/);
+    expect(() =>
+      validateEnv({ ...OPENAI_ENV, LLM_MAX_PROMPT_BYTES: '12.5' }),
+    ).toThrow(/LLM_MAX_PROMPT_BYTES must be a positive integer/);
+  });
 });

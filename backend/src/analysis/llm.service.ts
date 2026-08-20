@@ -7,27 +7,15 @@ import { BedrockTransport } from './llm/bedrock.transport';
 import { parseBooleanEnv } from '../common/parse-boolean';
 import { parseNumberEnv } from '../common/parse-number';
 import { parseAnalysisOutput } from './llm/analysis-output.schema';
+import { PromptBuilder } from './llm/prompt-builder';
 
 const MAX_RETRIES = 4;
 const BASE_BACKOFF_MS = 1000;
 
 const DEFAULT_MAX_TOKENS = 2048;
 const DEFAULT_TEMPERATURE = 0;
-
-const SYSTEM_PROMPT = `You are a senior engineer assessing GitHub repositories for a developer's portfolio.
-Analyze the provided repository context (README, manifests, sampled source) and respond with ONLY a JSON object of this exact shape:
-{
-  "purpose": string,                 // what the project does, plain English
-  "tech_stack": string[],            // languages, frameworks, notable libraries
-  "architectural_patterns": string,  // structure, tests, CI, organization observations
-  "completeness": string,            // is it finished enough to demo/screenshot?
-  "notable_qualities": string[],     // what makes it stand out
-  "complexity_score": number,        // 0..1, technical sophistication
-  "resume_readiness_score": number,  // 0..1, how portfolio-worthy it is
-  "summary": string,                 // 2-3 sentence plain-English summary
-  "resume_bullet": string            // one draft resume bullet
-}
-Base every judgement on evidence in the provided files. Do not invent features.`;
+const DEFAULT_MAX_FILE_BYTES = 40_000;
+const DEFAULT_MAX_PROMPT_BYTES = 400_000;
 
 @Injectable()
 export class LlmService {
@@ -80,8 +68,22 @@ export class LlmService {
   }
 
   async analyzeRepo(context: RepoContext): Promise<RepoAnalysisResult> {
-    const userPrompt = this.buildUserPrompt(context);
-    const raw = await this.callWithRetry(userPrompt);
+    const prompt = new PromptBuilder(
+      positiveIntegerEnv(
+        this.config.get('LLM_MAX_FILE_BYTES'),
+        'LLM_MAX_FILE_BYTES',
+        DEFAULT_MAX_FILE_BYTES,
+      ),
+      positiveIntegerEnv(
+        this.config.get('LLM_MAX_PROMPT_BYTES'),
+        'LLM_MAX_PROMPT_BYTES',
+        DEFAULT_MAX_PROMPT_BYTES,
+      ),
+    ).build(context);
+    const raw = await this.callWithRetry(
+      prompt.systemPrompt,
+      prompt.userPrompt,
+    );
 
     let parsed: unknown;
     try {
@@ -93,12 +95,15 @@ export class LlmService {
     return { ...parseAnalysisOutput(parsed), raw: parsed };
   }
 
-  private async callWithRetry(userPrompt: string): Promise<string> {
+  private async callWithRetry(
+    systemPrompt: string,
+    userPrompt: string,
+  ): Promise<string> {
     let lastError: Error = new Error('LLM request failed');
 
     for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
       try {
-        return await this.transport.complete(SYSTEM_PROMPT, userPrompt);
+        return await this.transport.complete(systemPrompt, userPrompt);
       } catch (error) {
         lastError = error instanceof Error ? error : new Error(String(error));
         if (!this.transport.isRateLimited(error) || attempt === MAX_RETRIES) {
@@ -114,33 +119,18 @@ export class LlmService {
 
     throw lastError;
   }
+}
 
-  private buildUserPrompt(context: RepoContext): string {
-    const parts: string[] = [
-      `Repository: ${context.fullName}`,
-      `Primary language: ${context.language ?? 'unknown'}`,
-      `Description: ${context.description ?? '(none)'}`,
-      '',
-      '## README',
-      context.readme ?? '(no README)',
-    ];
-
-    if (context.manifestFiles.length > 0) {
-      parts.push('', '## Manifest / config / entry-point files');
-      for (const file of context.manifestFiles) {
-        parts.push(`### ${file.path}`, '```', file.content, '```');
-      }
-    }
-
-    if (context.sampledSourceFiles.length > 0) {
-      parts.push('', '## Sampled source files');
-      for (const file of context.sampledSourceFiles) {
-        parts.push(`### ${file.path}`, '```', file.content, '```');
-      }
-    }
-
-    return parts.join('\n');
+function positiveIntegerEnv(
+  value: unknown,
+  key: string,
+  fallback: number,
+): number {
+  const parsed = parseNumberEnv(value, key, fallback);
+  if (!Number.isInteger(parsed) || parsed <= 0) {
+    throw new Error(`${key} must be a positive integer`);
   }
+  return parsed;
 }
 
 /**
