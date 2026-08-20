@@ -1,10 +1,13 @@
 import { MiddlewareConsumer, Module, type NestModule } from '@nestjs/common';
 import { RequestContextMiddleware } from './request-context.middleware';
 import { AppLogger } from './app-logger.service';
+import { MetricsService } from './metrics.service';
+import { MetricsController } from './metrics.controller';
 
 @Module({
-  providers: [RequestContextMiddleware, AppLogger],
-  exports: [AppLogger],
+  controllers: [MetricsController],
+  providers: [RequestContextMiddleware, AppLogger, MetricsService],
+  exports: [AppLogger, MetricsService],
 })
 export class ObservabilityModule implements NestModule {
   configure(consumer: MiddlewareConsumer): void {
