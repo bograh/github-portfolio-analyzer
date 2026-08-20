@@ -1,0 +1,16 @@
+{
+  "outputs": [
+    {"repositoryId":"polished-app","rawOutput":"{\"purpose\":\"Dashboard application\",\"tech_stack\":[\"TypeScript\"],\"architectural_patterns\":\"Modular service\",\"completeness\":\"Production ready\",\"notable_qualities\":[\"CSV exports\"],\"complexity_score\":0.9,\"resume_readiness_score\":0.9,\"summary\":\"A TypeScript dashboard with authentication and CSV exports.\",\"resume_bullet\":\"Built a dashboard with authentication.\"}","inputTokens":400,"outputTokens":180,"latencyMs":900},
+    {"repositoryId":"library","rawOutput":"{\"purpose\":\"Validation library\",\"tech_stack\":[\"TypeScript\"],\"architectural_patterns\":null,\"completeness\":\"Reusable package\",\"notable_qualities\":[\"Schema validation\"],\"complexity_score\":0.7,\"resume_readiness_score\":0.8,\"summary\":\"A TypeScript validation library.\",\"resume_bullet\":\"Published validation utilities.\"}","inputTokens":300,"outputTokens":150,"latencyMs":800},
+    {"repositoryId":"cli","rawOutput":"{\"purpose\":\"Release note CLI\",\"tech_stack\":[\"Go\"],\"architectural_patterns\":null,\"completeness\":\"Focused command\",\"notable_qualities\":[\"Commit parsing\"],\"complexity_score\":0.65,\"resume_readiness_score\":0.7,\"summary\":\"A Go CLI for release notes.\",\"resume_bullet\":\"Created a Go release-note CLI.\"}","inputTokens":280,"outputTokens":140,"latencyMs":700},
+    {"repositoryId":"experiment","rawOutput":"{\"purpose\":\"Visualization prototype\",\"tech_stack\":[\"Python\"],\"architectural_patterns\":null,\"completeness\":\"Prototype\",\"notable_qualities\":[\"Chart exploration\"],\"complexity_score\":0.3,\"resume_readiness_score\":0.25,\"summary\":\"An incomplete Python visualization prototype.\",\"resume_bullet\":\"Explored visualization prototypes.\"}","inputTokens":240,"outputTokens":120,"latencyMs":600},
+    {"repositoryId":"archived-fork","rawOutput":"{\"purpose\":\"\"}","inputTokens":200,"outputTokens":20,"latencyMs":500},
+    {"repositoryId":"infrastructure","rawOutput":"{\"purpose\":\"Infrastructure modules\",\"tech_stack\":[\"Terraform\"],\"architectural_patterns\":\"Infrastructure as code\",\"completeness\":\"Service modules\",\"notable_qualities\":[\"Container platform\"],\"complexity_score\":0.8,\"resume_readiness_score\":0.8,\"summary\":\"Terraform infrastructure for container services.\",\"resume_bullet\":\"Provisioned container platform infrastructure.\"}","inputTokens":350,"outputTokens":160,"latencyMs":950}
+  ],
+  "rankingJudgments": [
+    {"higherRepositoryId":"polished-app","lowerRepositoryId":"library"},
+    {"higherRepositoryId":"library","lowerRepositoryId":"cli"},
+    {"higherRepositoryId":"cli","lowerRepositoryId":"experiment"},
+    {"higherRepositoryId":"infrastructure","lowerRepositoryId":"cli"}
+  ]
+}
