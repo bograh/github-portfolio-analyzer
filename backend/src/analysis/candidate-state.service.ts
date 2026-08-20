@@ -15,6 +15,19 @@ export interface CandidateFailure {
 export class CandidateStateService {
   constructor(private readonly dataSource: DataSource) {}
 
+  async createCandidates(jobId: string, repoIds: string[]): Promise<void> {
+    if (repoIds.length === 0) return;
+    await this.dataSource.transaction(async (manager) => {
+      await manager.getRepository(AnalysisCandidate).upsert(
+        repoIds.map((repoId) => ({ jobId, repoId, status: 'queued' as const })),
+        {
+          conflictPaths: ['jobId', 'repoId'],
+          skipUpdateIfNoValuesChanged: true,
+        },
+      );
+    });
+  }
+
   async claim(candidateId: string): Promise<boolean> {
     return this.dataSource.transaction((manager) =>
       this.transition(manager, candidateId, ['queued'], {
@@ -27,6 +40,25 @@ export class CandidateStateService {
     );
   }
 
+  async claimByJobRepo(jobId: string, repoId: string): Promise<string | null> {
+    return this.dataSource.transaction(async (manager) => {
+      const candidate = await manager.getRepository(AnalysisCandidate).findOne({
+        where: { jobId, repoId },
+      });
+      if (
+        !candidate ||
+        !(await this.transition(manager, candidate.id, ['queued'], {
+          status: 'running',
+          startedAt: new Date(),
+          attempts: (() => '"attempts" + 1') as never,
+        }))
+      ) {
+        return null;
+      }
+      return candidate.id;
+    });
+  }
+
   async complete(candidateId: string): Promise<boolean> {
     return this.dataSource.transaction((manager) =>
       this.transition(manager, candidateId, ['running'], {
@@ -34,6 +66,13 @@ export class CandidateStateService {
         finishedAt: new Date(),
       }),
     );
+  }
+
+  async completeByJobRepo(jobId: string, repoId: string): Promise<boolean> {
+    return this.transitionByJobRepo(jobId, repoId, ['running'], {
+      status: 'completed',
+      finishedAt: new Date(),
+    });
   }
 
   async fail(candidateId: string, failure: CandidateFailure): Promise<boolean> {
@@ -45,6 +84,26 @@ export class CandidateStateService {
         failureMessage: sanitizeFailureMessage(failure.message),
       }),
     );
+  }
+
+  async failByJobRepo(
+    jobId: string,
+    repoId: string,
+    failure: CandidateFailure,
+  ): Promise<boolean> {
+    return this.transitionByJobRepo(jobId, repoId, ['running'], {
+      status: 'failed',
+      finishedAt: new Date(),
+      failureCategory: failure.category.slice(0, 64),
+      failureMessage: sanitizeFailureMessage(failure.message),
+    });
+  }
+
+  async releaseForRetry(jobId: string, repoId: string): Promise<boolean> {
+    return this.transitionByJobRepo(jobId, repoId, ['running'], {
+      status: 'queued',
+      startedAt: null,
+    });
   }
 
   async cancelUnfinished(jobId: string): Promise<number> {
@@ -129,6 +188,25 @@ export class CandidateStateService {
       .andWhere('status = :status', { status: from[0] })
       .execute();
     return result.affected === 1;
+  }
+
+  private async transitionByJobRepo(
+    jobId: string,
+    repoId: string,
+    from: CandidateStatus[],
+    values: Partial<AnalysisCandidate>,
+  ): Promise<boolean> {
+    return this.dataSource.transaction(async (manager) => {
+      const result = await manager
+        .createQueryBuilder()
+        .update(AnalysisCandidate)
+        .set(values)
+        .where('"jobId" = :jobId', { jobId })
+        .andWhere('"repoId" = :repoId', { repoId })
+        .andWhere('status = :status', { status: from[0] })
+        .execute();
+      return result.affected === 1;
+    });
   }
 }
 

@@ -6,6 +6,7 @@ import { Job } from 'bullmq';
 import { AnalysisService } from '../analysis/analysis.service';
 import { AnalysisJob } from '../database/entities/analysis-job.entity';
 import { PASS2_QUEUE, type Pass2JobData } from '../analysis/pass2.constants';
+import { CandidateStateService } from '../analysis/candidate-state.service';
 
 const CONCURRENCY = 3;
 
@@ -15,6 +16,7 @@ export class AnalysisProcessor extends WorkerHost {
 
   constructor(
     private readonly analysisService: AnalysisService,
+    private readonly candidateState: CandidateStateService,
     @InjectRepository(AnalysisJob)
     private readonly jobRepo: Repository<AnalysisJob>,
   ) {
@@ -34,7 +36,11 @@ export class AnalysisProcessor extends WorkerHost {
 
   @OnWorkerEvent('completed')
   async onCompleted(job: Job<Pass2JobData>): Promise<void> {
-    await this.analysisService.recordCandidateResult(job.data.jobId, true);
+    await this.candidateState.completeByJobRepo(
+      job.data.jobId,
+      job.data.repoId,
+    );
+    await this.candidateState.reconcileJob(job.data.jobId);
   }
 
   @OnWorkerEvent('failed')
@@ -45,11 +51,19 @@ export class AnalysisProcessor extends WorkerHost {
       this.logger.warn(
         `Pass 2 job for repo ${job.data.repoId} failed (attempt ${job.attemptsMade}/${attempts}): ${error.message}`,
       );
+      await this.candidateState.releaseForRetry(
+        job.data.jobId,
+        job.data.repoId,
+      );
       return;
     }
     this.logger.error(
       `Pass 2 job for repo ${job.data.repoId} permanently failed: ${error.message}`,
     );
-    await this.analysisService.recordCandidateResult(job.data.jobId, false);
+    await this.candidateState.failByJobRepo(job.data.jobId, job.data.repoId, {
+      category: 'worker_failed',
+      message: error.message,
+    });
+    await this.candidateState.reconcileJob(job.data.jobId);
   }
 }

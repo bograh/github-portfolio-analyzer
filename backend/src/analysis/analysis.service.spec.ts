@@ -17,6 +17,7 @@ import { LlmService } from './llm.service';
 import { AuthService } from '../auth/auth.service';
 import { ConsentService } from '../auth/consent.service';
 import { PASS2_QUEUE } from './pass2.constants';
+import { CandidateStateService } from './candidate-state.service';
 
 describe('AnalysisService', () => {
   let service: AnalysisService;
@@ -35,6 +36,9 @@ describe('AnalysisService', () => {
   let mockLlmService: Partial<Record<keyof LlmService, jest.Mock>>;
   let mockAuthService: Partial<Record<keyof AuthService, jest.Mock>>;
   let mockConsentService: Partial<Record<keyof ConsentService, jest.Mock>>;
+  let mockCandidateState: Partial<
+    Record<keyof CandidateStateService, jest.Mock>
+  >;
   let lastSavedJob: Partial<AnalysisJob>;
   let mockRepoQueryBuilder: {
     where: jest.Mock;
@@ -94,6 +98,15 @@ describe('AnalysisService', () => {
     mockConsentService = {
       get: jest.fn(),
     };
+    mockCandidateState = {
+      createCandidates: jest.fn(),
+      claimByJobRepo: jest.fn(),
+      complete: jest.fn(),
+      fail: jest.fn(),
+      cancelUnfinished: jest.fn(),
+      resetRetryable: jest.fn(),
+      reconcileJob: jest.fn(),
+    };
 
     mockGithubService = {
       fetchRepoContents: jest.fn(),
@@ -150,6 +163,10 @@ describe('AnalysisService', () => {
         {
           provide: ConsentService,
           useValue: mockConsentService,
+        },
+        {
+          provide: CandidateStateService,
+          useValue: mockCandidateState,
         },
       ],
     }).compile();
@@ -274,6 +291,10 @@ describe('AnalysisService', () => {
       expect(lastSavedJob.candidateCount).toBe(2);
       expect(lastSavedJob.totalRepos).toBe(3);
       expect(lastSavedJob.candidateRepoIds).toEqual(['repo-1', 'repo-2']);
+      expect(mockCandidateState.createCandidates).toHaveBeenCalledWith(
+        'job-1',
+        ['repo-1', 'repo-2'],
+      );
     });
 
     it('should set status to failed on error', async () => {
@@ -493,6 +514,23 @@ describe('AnalysisService', () => {
     });
   });
 
+  describe('processPass2Job', () => {
+    it('does not deep-read a candidate that was already claimed or cancelled', async () => {
+      mockJobRepo.findOne!.mockResolvedValue({
+        id: 'job-1',
+        userId: 'user-1',
+        status: 'pass2_started',
+      });
+      mockCandidateState.claimByJobRepo!.mockResolvedValue(null);
+
+      await expect(
+        service.processPass2Job('job-1', 'repo-1'),
+      ).resolves.toBeNull();
+      expect(mockConnectionRepo.findOne).not.toHaveBeenCalled();
+      expect(mockGithubService.fetchRepoContents).not.toHaveBeenCalled();
+    });
+  });
+
   describe('runPass2', () => {
     it('enqueues one job per candidate and flips status to pass2_started', async () => {
       const job: Partial<AnalysisJob> = {
@@ -583,6 +621,33 @@ describe('AnalysisService', () => {
         1,
       );
       expect(lastSavedJob.status).toBeUndefined();
+    });
+  });
+
+  describe('cancellation and retry', () => {
+    it('cancels persisted unfinished candidates with the parent job', async () => {
+      mockJobRepo.findOne!.mockResolvedValue({
+        id: 'job-1',
+        status: 'pass2_started',
+      });
+      mockJobRepo.save!.mockResolvedValue({});
+      mockQueue.getJobs = jest.fn().mockResolvedValue([]);
+
+      await service.cancelJob('job-1', 'user-1');
+
+      expect(mockCandidateState.cancelUnfinished).toHaveBeenCalledWith('job-1');
+    });
+
+    it('resets only retryable persisted candidates', async () => {
+      mockJobRepo.findOne!.mockResolvedValue({
+        id: 'job-1',
+        status: 'cancelled',
+      });
+      mockJobRepo.save!.mockResolvedValue({});
+
+      await service.retryJob('job-1', 'user-1');
+
+      expect(mockCandidateState.resetRetryable).toHaveBeenCalledWith('job-1');
     });
   });
 

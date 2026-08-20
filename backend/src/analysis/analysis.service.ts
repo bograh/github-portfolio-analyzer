@@ -20,6 +20,7 @@ import { ConsentService } from '../auth/consent.service';
 import type { RepoContext } from './dto/analysis.dto';
 import { PASS2_QUEUE, type Pass2JobData } from './pass2.constants';
 import type { RankedRepo } from '../scoring/dto/score.dto';
+import { CandidateStateService } from './candidate-state.service';
 
 export type ResultsSort =
   'compositeScore' | 'complexityScore' | 'resumeReadinessScore' | 'name';
@@ -47,6 +48,7 @@ export class AnalysisService {
     private readonly llmService: LlmService,
     private readonly authService: AuthService,
     private readonly consentService: ConsentService,
+    private readonly candidateState: CandidateStateService,
   ) {}
 
   private async findOwnedJob(
@@ -153,6 +155,7 @@ export class AnalysisService {
       job.candidateCount = candidateRepoIds.length;
       job.totalRepos = repos.length;
       job = await this.jobRepo.save(job);
+      await this.candidateState.createCandidates(job.id, candidateRepoIds);
 
       return { jobId: job.id, candidateCount: candidateRepoIds.length };
     } catch (error) {
@@ -215,11 +218,16 @@ export class AnalysisService {
    * Resolve the decrypted GitHub token for the user who owns a job, then run
    * pass 2 for one candidate. Called by the BullMQ worker.
    */
-  async processPass2Job(jobId: string, repoId: string): Promise<RepoAnalysis> {
+  async processPass2Job(
+    jobId: string,
+    repoId: string,
+  ): Promise<RepoAnalysis | null> {
     const job = await this.jobRepo.findOne({ where: { id: jobId } });
     if (!job) {
       throw new NotFoundException('Analysis job not found');
     }
+    if (job.status !== 'pass2_started') return null;
+    if (!(await this.candidateState.claimByJobRepo(jobId, repoId))) return null;
     const connection = await this.connectionRepo.findOne({
       where: { userId: job.userId },
     });
@@ -653,6 +661,7 @@ export class AnalysisService {
 
     job.status = 'cancelled';
     await this.jobRepo.save(job);
+    await this.candidateState.cancelUnfinished(jobId);
 
     if (wasRunningPass2) {
       const pendingJobs = await this.pass2Queue.getJobs([
@@ -679,6 +688,7 @@ export class AnalysisService {
     job.completedCount = 0;
     job.failedCount = 0;
     await this.jobRepo.save(job);
+    await this.candidateState.resetRetryable(jobId);
 
     return { jobId: job.id };
   }
