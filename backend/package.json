@@ -21,6 +21,7 @@
     "test:e2e": "jest --config ./test/jest-e2e.json",
     "test:ci": "jest --runInBand",
     "eval:recorded": "ts-node src/evaluation/run-recorded.ts",
+    "eval:live": "ts-node src/evaluation/run-live.ts",
     "typeorm": "typeorm-ts-node-commonjs -d src/database/data-source.ts",
     "migration:generate": "pnpm typeorm migration:generate",
     "migration:run": "pnpm typeorm migration:run",
