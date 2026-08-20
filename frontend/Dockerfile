@@ -21,9 +21,10 @@ ENV NODE_ENV=production
 ENV PORT=3000
 
 # Standalone output bundles only what the server needs.
-COPY --from=builder /app/.next/standalone ./
-COPY --from=builder /app/.next/static ./.next/static
-COPY --from=builder /app/public ./public
+COPY --chown=node:node --from=builder /app/.next/standalone ./
+COPY --chown=node:node --from=builder /app/.next/static ./.next/static
+COPY --chown=node:node --from=builder /app/public ./public
 
 EXPOSE 3000
+USER node
 CMD ["node", "server.js"]
