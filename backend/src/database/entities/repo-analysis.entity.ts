@@ -5,10 +5,12 @@ import {
   CreateDateColumn,
   ManyToOne,
   JoinColumn,
+  Index,
 } from 'typeorm';
 import { Repo } from './repo.entity';
 import { AnalysisJob } from './analysis-job.entity';
 
+@Index('UQ_repo_analyses_job_repo', ['jobId', 'repoId'], { unique: true })
 @Entity('repo_analyses')
 export class RepoAnalysis {
   @PrimaryGeneratedColumn('uuid')

@@ -3,6 +3,8 @@ import { AnalysisJob } from './analysis-job.entity';
 import { GithubConnection } from './github-connection.entity';
 import { Repo } from './repo.entity';
 import { AnalysisConsent } from './analysis-consent.entity';
+import { AnalysisCandidate } from './analysis-candidate.entity';
+import { RepoAnalysis } from './repo-analysis.entity';
 
 function columnNames(target: object): string[] {
   return getMetadataArgsStorage()
@@ -54,5 +56,22 @@ describe('analysis persistence entities', () => {
       ]),
     );
     expect(indexProperties(AnalysisConsent)).toContainEqual(['userId']);
+  });
+
+  it('persists one durable candidate and one analysis per job repository pair', () => {
+    expect(columnNames(AnalysisCandidate)).toEqual(
+      expect.arrayContaining([
+        'jobId',
+        'repoId',
+        'status',
+        'attempts',
+        'startedAt',
+        'finishedAt',
+        'failureCategory',
+        'failureMessage',
+      ]),
+    );
+    expect(indexProperties(AnalysisCandidate)).toContainEqual(['jobId', 'repoId']);
+    expect(indexProperties(RepoAnalysis)).toContainEqual(['jobId', 'repoId']);
   });
 });

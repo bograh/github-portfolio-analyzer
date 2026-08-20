@@ -6,6 +6,7 @@ import { Repo } from './entities/repo.entity';
 import { RepoAnalysis } from './entities/repo-analysis.entity';
 import { AnalysisJob } from './entities/analysis-job.entity';
 import { AnalysisConsent } from './entities/analysis-consent.entity';
+import { AnalysisCandidate } from './entities/analysis-candidate.entity';
 
 /**
  * Standalone DataSource used by the TypeORM CLI (migration:generate/run/revert)
@@ -25,6 +26,7 @@ export const AppDataSource = new DataSource({
     RepoAnalysis,
     AnalysisJob,
     AnalysisConsent,
+    AnalysisCandidate,
   ],
   migrations: [__dirname + '/migrations/*.{ts,js}'],
   synchronize: false,
