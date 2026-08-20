@@ -21,6 +21,7 @@ import { PanelShell } from './panel-shell';
 import { StatTile } from './stat-tile';
 import { RepoCard } from './repo-card';
 import { LanguageFilter } from './language-filter';
+import { PrivateAnalysisConsent } from './private-analysis-consent';
 import {
   RepoIcon,
   StarFilledIcon,
@@ -87,6 +88,7 @@ export function RepositoriesPanel({
   const [analyzing, setAnalyzing] = useState(false);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [access, setAccess] = useState<GithubAccess | null>(null);
+  const [privateAnalysisEnabled, setPrivateAnalysisEnabled] = useState(false);
   const [today] = useState(() => new Date());
   const [filters, setFilters] = useState<FilterModel>({
     available: [],
@@ -128,6 +130,12 @@ export function RepositoriesPanel({
   }, []);
 
   const visibleRepos = filterRepos(repos, filters.applied);
+  const eligibleRepos = visibleRepos.filter(
+    (repo) => !repo.private || privateAnalysisEnabled,
+  );
+  const privateExcludedCount = visibleRepos.filter(
+    (repo) => repo.private && !privateAnalysisEnabled,
+  ).length;
   const dirty = !filtersEqual(filters.draft, filters.applied);
   const totalStars = visibleRepos.reduce(
     (sum, repo) => sum + repo.stargazersCount,
@@ -154,6 +162,7 @@ export function RepositoriesPanel({
       const { jobId } = await startAnalysis({
         since: filters.applied.since || undefined,
         languages: [...filters.applied.languages],
+        ...(privateAnalysisEnabled ? { includePrivate: true } : {}),
       });
       onAnalysisStarted(jobId);
     } catch (error: unknown) {
@@ -232,6 +241,8 @@ export function RepositoriesPanel({
           {filters.removed.map((language) => language ?? 'Unknown').join(', ')}
         </div>
       )}
+
+      <PrivateAnalysisConsent onChange={setPrivateAnalysisEnabled} />
 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <p className="text-xs text-muted">
@@ -333,6 +344,12 @@ export function RepositoriesPanel({
 
       <div className="mb-6 flex flex-wrap items-center gap-3">
         <p className="text-sm font-medium text-fg">{matchLabel}</p>
+        <span className="text-xs text-muted">
+          {eligibleRepos.length} repos eligible
+          {privateExcludedCount > 0
+            ? ` · ${privateExcludedCount} private excluded`
+            : ''}
+        </span>
         <button
           type="button"
           onClick={() => void handleAnalyze()}
@@ -362,7 +379,11 @@ export function RepositoriesPanel({
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {visibleRepos.map((repo) => (
-            <RepoCard key={repo.githubId} repo={repo} />
+            <RepoCard
+              key={repo.githubId}
+              repo={repo}
+              privateExcluded={repo.private && !privateAnalysisEnabled}
+            />
           ))}
         </div>
       )}

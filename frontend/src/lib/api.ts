@@ -146,6 +146,33 @@ export interface GithubAccess {
 export interface StartAnalysisInput {
   since?: string;
   languages: LanguageFilter[];
+  includePrivate?: boolean;
+}
+
+export interface PrivateAnalysisConsentState {
+  enabled: boolean;
+  acceptedAt: string | null;
+  policyVersion: string;
+}
+
+export async function getPrivateAnalysisConsent(): Promise<PrivateAnalysisConsentState> {
+  return apiFetch<PrivateAnalysisConsentState>('/auth/consent/private-analysis');
+}
+
+export async function grantPrivateAnalysisConsent(): Promise<PrivateAnalysisConsentState> {
+  return apiFetch<PrivateAnalysisConsentState>('/auth/consent/private-analysis', {
+    method: 'PUT',
+  });
+}
+
+export async function revokePrivateAnalysisConsent(): Promise<PrivateAnalysisConsentState> {
+  return apiFetch<PrivateAnalysisConsentState>('/auth/consent/private-analysis', {
+    method: 'DELETE',
+  });
+}
+
+export async function logout(): Promise<void> {
+  await apiFetch<void>('/auth/logout', { method: 'POST' });
 }
 
 export async function getGithubAccess(): Promise<GithubAccess> {

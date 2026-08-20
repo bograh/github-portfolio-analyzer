@@ -17,9 +17,10 @@ function daysAgo(dateStr: string | null): string {
 
 export interface RepoCardProps {
   repo: Repo;
+  privateExcluded?: boolean;
 }
 
-export function RepoCard({ repo }: RepoCardProps) {
+export function RepoCard({ repo, privateExcluded = false }: RepoCardProps) {
   const sizeKB = repo.size;
   const sizeBar = Math.min(1, sizeKB / 5000);
 
@@ -47,6 +48,11 @@ export function RepoCard({ repo }: RepoCardProps) {
           >
             {repo.private ? 'Private' : 'Public'}
           </span>
+          {privateExcluded && (
+            <span className="rounded-full bg-muted/10 px-2 py-0.5 text-[10px] text-muted">
+              Private excluded
+            </span>
+          )}
           {repo.fork && (
             <span className="rounded-full bg-muted/10 px-2 py-0.5 text-[10px] text-muted">
               fork

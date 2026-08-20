@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   getGithubAccess,
+  getPrivateAnalysisConsent,
   startAnalysis,
   type Repo,
 } from '@/lib/api';
@@ -15,6 +16,7 @@ vi.mock('@/lib/api', async (importOriginal) => {
   return {
     ...actual,
     getGithubAccess: vi.fn(),
+    getPrivateAnalysisConsent: vi.fn(),
     startAnalysis: vi.fn(),
   };
 });
@@ -105,6 +107,11 @@ describe('RepositoriesPanel', () => {
       selection: 'all',
       installationUrl: null,
     });
+    vi.mocked(getPrivateAnalysisConsent).mockResolvedValue({
+      enabled: false,
+      acceptedAt: null,
+      policyVersion: 'private-analysis-v1',
+    });
     vi.mocked(startAnalysis).mockResolvedValue({
       jobId: 'job-1',
       candidateCount: 1,
@@ -140,6 +147,14 @@ describe('RepositoriesPanel', () => {
       }),
     );
     expect(onAnalysisStarted).toHaveBeenCalledWith('job-1');
+  });
+
+  it('keeps private repositories visible but excludes them by default', async () => {
+    renderPanel();
+
+    expect(await screen.findByText('Private repository analysis is off')).toBeVisible();
+    expect(screen.getByText('Private excluded')).toBeVisible();
+    expect(screen.getByText(/2 repos eligible/)).toBeVisible();
   });
 
   it('submits the applied oldest-push date', async () => {
