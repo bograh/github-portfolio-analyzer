@@ -12,6 +12,7 @@ import { AuthGuard } from '../auth/auth.guard';
 import { GithubConnection } from '../database/entities/github-connection.entity';
 import { User } from '../database/entities/user.entity';
 import type { AuthenticatedRequest } from '../auth/types';
+import { RateLimitService as UserRateLimitService } from '../common/rate-limit.service';
 
 describe('GithubController', () => {
   let controller: GithubController;
@@ -37,6 +38,7 @@ describe('GithubController', () => {
       providers: [
         { provide: GithubService, useValue: githubService },
         { provide: RateLimitService, useValue: {} },
+        { provide: UserRateLimitService, useValue: { consume: jest.fn() } },
         { provide: AuthService, useValue: authService },
         {
           provide: getRepositoryToken(GithubConnection),

@@ -12,6 +12,7 @@ import { GithubConnection } from '../database/entities/github-connection.entity'
 import { User } from '../database/entities/user.entity';
 import type { AuthenticatedRequest } from '../auth/types';
 import type { Response } from 'express';
+import { RateLimitService } from '../common/rate-limit.service';
 
 describe('AnalysisController', () => {
   let controller: AnalysisController;
@@ -35,6 +36,11 @@ describe('AnalysisController', () => {
   const userRepo = {
     findOne: jest.fn(),
   };
+  const rateLimits = {
+    acquireActive: jest.fn(),
+    bindActive: jest.fn(),
+    releaseActive: jest.fn(),
+  };
   const request = {
     user: { sub: 'user-1', username: 'octocat' },
   } as AuthenticatedRequest;
@@ -44,6 +50,7 @@ describe('AnalysisController', () => {
       controllers: [AnalysisController],
       providers: [
         { provide: AnalysisService, useValue: analysisService },
+        { provide: RateLimitService, useValue: rateLimits },
         { provide: AuthService, useValue: authService },
         {
           provide: getRepositoryToken(GithubConnection),
@@ -62,6 +69,8 @@ describe('AnalysisController', () => {
   it('starts an analysis with body filters', async () => {
     const user = { id: 'user-1' } as User;
     userRepo.findOne.mockResolvedValue(user);
+    rateLimits.acquireActive.mockResolvedValue('slot-1');
+    rateLimits.bindActive.mockResolvedValue(undefined);
     analysisService.startAnalysis.mockResolvedValue({
       jobId: 'job-1',
       candidateCount: 2,
@@ -78,6 +87,7 @@ describe('AnalysisController', () => {
       '2026-01-01',
       undefined,
     );
+    expect(rateLimits.bindActive).toHaveBeenCalledWith('user-1', 'slot-1', 'job-1');
     expect(connectionRepo.findOne).not.toHaveBeenCalled();
     expect(authService.decryptToken).not.toHaveBeenCalled();
   });

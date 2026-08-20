@@ -80,7 +80,15 @@ export function validateEnv(
     );
   }
 
-  for (const key of ['LLM_MAX_FILE_BYTES', 'LLM_MAX_PROMPT_BYTES']) {
+  for (const key of [
+    'LLM_MAX_FILE_BYTES',
+    'LLM_MAX_PROMPT_BYTES',
+    'RATE_LIMIT_REPO_REFRESH_PER_HOUR',
+    'RATE_LIMIT_ANALYSIS_START_PER_DAY',
+    'ANALYSIS_MAX_ACTIVE_PER_USER',
+    'ANALYSIS_WORKER_CONCURRENCY',
+    'ANALYSIS_MAX_CANDIDATES',
+  ]) {
     const value = config[key];
     if (value === undefined || value === '') continue;
     const parsed = Number(value);

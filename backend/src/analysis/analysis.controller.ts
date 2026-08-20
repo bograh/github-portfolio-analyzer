@@ -24,6 +24,9 @@ import { AuthGuard } from '../auth/auth.guard';
 import { User } from '../database/entities/user.entity';
 import type { AuthenticatedRequest } from '../auth/types';
 import { StartAnalysisDto } from './dto/start-analysis.dto';
+import { RateLimit } from '../common/rate-limit.decorator';
+import { RateLimitGuard } from '../common/rate-limit.guard';
+import { RateLimitService } from '../common/rate-limit.service';
 
 @Controller('analysis')
 export class AnalysisController {
@@ -31,10 +34,12 @@ export class AnalysisController {
     private readonly analysisService: AnalysisService,
     @InjectRepository(User)
     private readonly userRepo: Repository<User>,
+    private readonly rateLimits: RateLimitService,
   ) {}
 
   @Post('start')
-  @UseGuards(AuthGuard)
+  @UseGuards(AuthGuard, RateLimitGuard)
+  @RateLimit('analysis-start')
   async startAnalysis(
     @Req() req: AuthenticatedRequest,
     @Body() body: StartAnalysisDto,
@@ -45,12 +50,20 @@ export class AnalysisController {
       throw new NotFoundException('User not found');
     }
 
-    return this.analysisService.startAnalysis(
-      user.id,
-      body.languages,
-      body.since,
-      body.includePrivate,
-    );
+    const slotId = await this.rateLimits.acquireActive(user.id);
+    try {
+      const result = await this.analysisService.startAnalysis(
+        user.id,
+        body.languages,
+        body.since,
+        body.includePrivate,
+      );
+      await this.rateLimits.bindActive(user.id, slotId, result.jobId);
+      return result;
+    } catch (error) {
+      await this.rateLimits.releaseActive(user.id, slotId);
+      throw error;
+    }
   }
 
   @Get()

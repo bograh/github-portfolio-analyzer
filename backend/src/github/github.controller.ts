@@ -17,6 +17,8 @@ import { AuthService } from '../auth/auth.service';
 import { User } from '../database/entities/user.entity';
 import type { AuthenticatedRequest } from '../auth/types';
 import { ListReposQueryDto } from './dto/list-repos-query.dto';
+import { RateLimit } from '../common/rate-limit.decorator';
+import { RateLimitGuard } from '../common/rate-limit.guard';
 
 @Controller('github')
 export class GithubController {
@@ -44,7 +46,8 @@ export class GithubController {
   }
 
   @Post('repos/refresh')
-  @UseGuards(AuthGuard)
+  @UseGuards(AuthGuard, RateLimitGuard)
+  @RateLimit('repo-refresh')
   async refreshRepos(@Req() req: AuthenticatedRequest) {
     const connection = await this.resolveConnection(req);
     const accessToken = this.authService.decryptToken(

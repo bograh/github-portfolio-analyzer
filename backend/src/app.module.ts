@@ -12,6 +12,7 @@ import { JobsModule } from './jobs/jobs.module';
 import { validateEnv } from './common/env.validation';
 import { HealthModule } from './health/health.module';
 import { ObservabilityModule } from './observability/observability.module';
+import { RateLimitModule } from './common/rate-limit.module';
 
 @Module({
   imports: [
@@ -45,6 +46,7 @@ import { ObservabilityModule } from './observability/observability.module';
     JobsModule,
     HealthModule,
     ObservabilityModule,
+    RateLimitModule,
   ],
   controllers: [AppController],
   providers: [AppService],
