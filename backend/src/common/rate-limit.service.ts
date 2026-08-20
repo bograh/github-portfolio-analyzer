@@ -12,19 +12,30 @@ import { PASS2_QUEUE } from '../analysis/pass2.constants';
 
 export type LimitedAction = 'repo-refresh' | 'analysis-start';
 
+interface RedisTransaction {
+  srem(key: string, member: string): RedisTransaction;
+  sadd(key: string, member: string): RedisTransaction;
+  expire(key: string, seconds: number): RedisTransaction;
+  exec(): Promise<unknown>;
+}
+
+interface RedisCommands {
+  eval(script: string, keyCount: number, ...args: string[]): Promise<unknown>;
+  multi(): RedisTransaction;
+  srem(key: string, member: string): Promise<unknown>;
+}
+
 export class RateLimitExceededException extends HttpException {
   constructor(message: string, retryAfterSeconds: number) {
-    super(
-      { error: message, retryAfterSeconds },
-      HttpStatus.TOO_MANY_REQUESTS,
-    );
+    super({ error: message, retryAfterSeconds }, HttpStatus.TOO_MANY_REQUESTS);
   }
 }
 
-const WINDOW_LIMITS: Record<LimitedAction, { limit: number; seconds: number }> = {
-  'repo-refresh': { limit: 6, seconds: 60 * 60 },
-  'analysis-start': { limit: 10, seconds: 24 * 60 * 60 },
-};
+const WINDOW_LIMITS: Record<LimitedAction, { limit: number; seconds: number }> =
+  {
+    'repo-refresh': { limit: 6, seconds: 60 * 60 },
+    'analysis-start': { limit: 10, seconds: 24 * 60 * 60 },
+  };
 
 const CONSUME_SCRIPT = `
   local value = redis.call('INCR', KEYS[1])
@@ -52,6 +63,10 @@ export class RateLimitService {
     private readonly config: ConfigService,
   ) {}
 
+  private async redis(): Promise<RedisCommands> {
+    return (await this.queue.client) as unknown as RedisCommands;
+  }
+
   async consume(
     userId: string,
     action: LimitedAction,
@@ -66,7 +81,9 @@ export class RateLimitService {
     const windowId = Math.floor(Date.now() / (configured.seconds * 1000));
     const key = `rate-limit:${action}:${userId}:${windowId}`;
     try {
-      const result = (await (await this.queue.client).eval(
+      const result = (await (
+        await this.redis()
+      ).eval(
         CONSUME_SCRIPT,
         1,
         key,
@@ -93,7 +110,9 @@ export class RateLimitService {
     const slotId = randomUUID();
     const limit = this.config.get<number>('ANALYSIS_MAX_ACTIVE_PER_USER', 2);
     try {
-      const result = (await (await this.queue.client).eval(
+      const result = (await (
+        await this.redis()
+      ).eval(
         ACQUIRE_ACTIVE_SCRIPT,
         1,
         `active-analysis:${userId}`,
@@ -116,8 +135,15 @@ export class RateLimitService {
     }
   }
 
-  async bindActive(userId: string, slotId: string, jobId: string): Promise<void> {
-    await (await this.queue.client).multi()
+  async bindActive(
+    userId: string,
+    slotId: string,
+    jobId: string,
+  ): Promise<void> {
+    await (
+      await this.redis()
+    )
+      .multi()
       .srem(`active-analysis:${userId}`, slotId)
       .sadd(`active-analysis:${userId}`, jobId)
       .expire(`active-analysis:${userId}`, 86400)
@@ -126,7 +152,7 @@ export class RateLimitService {
 
   async releaseActive(userId: string, jobId: string): Promise<void> {
     try {
-      await (await this.queue.client).srem(`active-analysis:${userId}`, jobId);
+      await (await this.redis()).srem(`active-analysis:${userId}`, jobId);
     } catch {
       // Release is best-effort; the admission path remains fail-closed.
     }

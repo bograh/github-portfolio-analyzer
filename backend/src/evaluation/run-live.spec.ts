@@ -21,27 +21,41 @@ describe('runLiveEvaluation', () => {
     try {
       const report = await runLiveEvaluation(
         {
-          EVAL_LIVE: 'true', LLM_USE_BEDROCK: 'false', LLM_BASE_URL: 'https://example.test',
-          LLM_API_KEY: 'test-key', LLM_MODEL: 'test-model',
+          EVAL_LIVE: 'true',
+          LLM_USE_BEDROCK: 'false',
+          LLM_BASE_URL: 'https://example.test',
+          LLM_API_KEY: 'test-key',
+          LLM_MODEL: 'test-model',
         },
         {
           workspaceRoot: root,
           now: () => new Date('2026-08-20T12:34:56.000Z'),
-          analyze: async (context) => ({
-            purpose: 'Synthetic evaluation', techStack: [context.language ?? 'Unknown'],
-            architecturalPatterns: null, completeness: 'Synthetic', notableQualities: [],
-            complexityScore: 0.5, resumeReadinessScore: 0.5,
-            summary: `Synthetic ${context.name}`, resumeBullet: 'Evaluated synthetic fixture.', raw: {},
-          }),
+          analyze: (context) =>
+            Promise.resolve({
+              purpose: 'Synthetic evaluation',
+              techStack: [context.language ?? 'Unknown'],
+              architecturalPatterns: null,
+              completeness: 'Synthetic',
+              notableQualities: [],
+              complexityScore: 0.5,
+              resumeReadinessScore: 0.5,
+              summary: `Synthetic ${context.name}`,
+              resumeBullet: 'Evaluated synthetic fixture.',
+              raw: {},
+            }),
         },
       );
 
       expect(report.passed).toBe(true);
       expect(
-        existsSync(join(root, 'evaluation-output', 'live-v1-20260820T123456000.json')),
+        existsSync(
+          join(root, 'evaluation-output', 'live-v1-20260820T123456000.json'),
+        ),
       ).toBe(true);
       expect(
-        existsSync(join(root, 'evaluation-output', 'live-v1-20260820T123456000.md')),
+        existsSync(
+          join(root, 'evaluation-output', 'live-v1-20260820T123456000.md'),
+        ),
       ).toBe(true);
     } finally {
       rmSync(root, { recursive: true, force: true });

@@ -12,6 +12,7 @@ describe('RequestContextMiddleware', () => {
 
     middleware.use(request, response, next);
 
+    // eslint-disable-next-line @typescript-eslint/unbound-method
     expect(response.setHeader).toHaveBeenCalledWith(
       'x-request-id',
       'req_123-abcdefghijkl',
@@ -28,6 +29,7 @@ describe('RequestContextMiddleware', () => {
 
     middleware.use(request, response, jest.fn() as NextFunction);
 
+    // eslint-disable-next-line @typescript-eslint/unbound-method
     expect(response.setHeader).toHaveBeenCalledWith(
       'x-request-id',
       expect.stringMatching(/^[A-Za-z0-9_-]{16,128}$/),

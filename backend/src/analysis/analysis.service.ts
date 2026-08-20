@@ -601,7 +601,12 @@ export class AnalysisService {
     const job = await this.findOwnedJob(jobId, userId);
     const candidates = await this.candidateRepo.find({
       where: { jobId },
-      select: ['repoId', 'status', 'failureCategory', 'failureMessage'],
+      select: {
+        repoId: true,
+        status: true,
+        failureCategory: true,
+        failureMessage: true,
+      },
       order: { createdAt: 'ASC' },
     });
     return {

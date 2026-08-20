@@ -87,7 +87,11 @@ describe('AnalysisController', () => {
       '2026-01-01',
       undefined,
     );
-    expect(rateLimits.bindActive).toHaveBeenCalledWith('user-1', 'slot-1', 'job-1');
+    expect(rateLimits.bindActive).toHaveBeenCalledWith(
+      'user-1',
+      'slot-1',
+      'job-1',
+    );
     expect(connectionRepo.findOne).not.toHaveBeenCalled();
     expect(authService.decryptToken).not.toHaveBeenCalled();
   });

@@ -1,6 +1,9 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { createEvaluationReport, renderMarkdownReport } from './evaluation-report';
+import {
+  createEvaluationReport,
+  renderMarkdownReport,
+} from './evaluation-report';
 import { EvaluationService } from './evaluation.service';
 import { loadEvaluationFixtures } from './fixture-loader';
 

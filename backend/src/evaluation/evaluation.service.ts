@@ -29,7 +29,10 @@ export class EvaluationService {
     const repositoryById = new Map(
       fixtures.repositories.map((repository) => [repository.id, repository]),
     );
-    const parsedById = new Map<string, ReturnType<typeof parseAnalysisOutput>>();
+    const parsedById = new Map<
+      string,
+      ReturnType<typeof parseAnalysisOutput>
+    >();
     let validCount = 0;
     let supportedClaims = 0;
     let totalClaims = 0;
@@ -56,12 +59,11 @@ export class EvaluationService {
         (rankById.get(judgment.higherRepositoryId) ?? Infinity) <
         (rankById.get(judgment.lowerRepositoryId) ?? Infinity),
     ).length;
-    const promptBytes = fixtures.repositories.map(
-      (repository) =>
-        Buffer.byteLength(
-          new PromptBuilder(40_000, 400_000).build(repository).userPrompt,
-          'utf8',
-        ),
+    const promptBytes = fixtures.repositories.map((repository) =>
+      Buffer.byteLength(
+        new PromptBuilder(40_000, 400_000).build(repository).userPrompt,
+        'utf8',
+      ),
     );
     const totalSimulatedCostUsd = fixtures.recordedOutputs.reduce(
       (total, output) =>
@@ -83,7 +85,10 @@ export class EvaluationService {
     };
     return {
       metrics,
-      thresholdFailures: thresholdFailures(metrics, fixtures.manifest.thresholds),
+      thresholdFailures: thresholdFailures(
+        metrics,
+        fixtures.manifest.thresholds,
+      ),
     };
   }
 
@@ -101,7 +106,7 @@ export class EvaluationService {
         size: 100,
         stargazersCount: 0,
         description: 'Synthetic fixture',
-      } as Repo,
+      } as unknown as Repo,
       analysis: {
         repoId: id,
         complexityScore: parsed.complexityScore,
@@ -134,7 +139,10 @@ function isSupportedClaim(claim: string, facts: string[]): boolean {
 }
 
 function normalize(value: string): string {
-  return value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
 }
 
 function percentile95(values: number[]): number {

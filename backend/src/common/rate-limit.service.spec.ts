@@ -33,20 +33,20 @@ describe('RateLimitService', () => {
   it('rejects an exhausted fixed window with a 429 and retry metadata', async () => {
     redis.eval.mockResolvedValue([0, 0, 42]);
 
-    await expect(service.consume('user-1', 'repo-refresh')).rejects.toMatchObject(
-      {
-        status: 429,
-        response: { retryAfterSeconds: 42 },
-      },
-    );
+    await expect(
+      service.consume('user-1', 'repo-refresh'),
+    ).rejects.toMatchObject({
+      status: 429,
+      response: { retryAfterSeconds: 42 },
+    });
   });
 
   it('fails closed for expensive actions when Redis is unavailable', async () => {
     redis.eval.mockRejectedValue(new Error('connection refused'));
 
-    await expect(service.consume('user-1', 'analysis-start')).rejects.toMatchObject(
-      { status: 503 },
-    );
+    await expect(
+      service.consume('user-1', 'analysis-start'),
+    ).rejects.toMatchObject({ status: 503 });
   });
 
   it('acquires an active-analysis slot without mixing users', async () => {

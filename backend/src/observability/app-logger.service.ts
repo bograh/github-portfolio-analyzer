@@ -18,7 +18,7 @@ export class AppLogger {
     const entry = {
       event,
       requestId: requestContext.getStore()?.requestId,
-      ...redact(fields),
+      ...(redact(fields) as LogFields),
     };
     if (this.writer) this.writer(entry);
     else this.logger.error(entry);
@@ -28,7 +28,7 @@ export class AppLogger {
     const entry = {
       event,
       requestId: requestContext.getStore()?.requestId,
-      ...redact(fields),
+      ...(redact(fields) as LogFields),
     };
     if (this.writer) this.writer(entry);
     else this.logger.info(entry);

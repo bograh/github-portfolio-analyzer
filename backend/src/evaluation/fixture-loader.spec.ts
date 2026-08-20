@@ -6,11 +6,17 @@ describe('loadEvaluationFixtures', () => {
 
     expect(fixtures.manifest.fixtureVersion).toBe('v1');
     expect(fixtures.repositories).toHaveLength(6);
-    expect(new Set(fixtures.repositories.map((repository) => repository.id)).size).toBe(6);
+    expect(
+      new Set(fixtures.repositories.map((repository) => repository.id)).size,
+    ).toBe(6);
     expect(fixtures.recordedOutputs).toHaveLength(6);
     expect(fixtures.rankingJudgments.length).toBeGreaterThan(0);
-    expect(fixtures.recordedOutputs.map((output) => output.repositoryId)).toEqual(
-      expect.arrayContaining(fixtures.repositories.map((repository) => repository.id)),
+    expect(
+      fixtures.recordedOutputs.map((output) => output.repositoryId),
+    ).toEqual(
+      expect.arrayContaining(
+        fixtures.repositories.map((repository) => repository.id),
+      ),
     );
   });
 

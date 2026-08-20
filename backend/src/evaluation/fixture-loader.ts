@@ -10,12 +10,12 @@ import type {
 
 const FIXTURE_ROOT = resolve(__dirname, '../../evaluation/fixtures');
 
-export function loadEvaluationFixtures(
-  version = 'v1',
-): EvaluationFixtureSet {
+export function loadEvaluationFixtures(version = 'v1'): EvaluationFixtureSet {
   const fixtureDir = resolve(FIXTURE_ROOT, version);
   if (relative(FIXTURE_ROOT, fixtureDir).startsWith('..')) {
-    throw new Error('Evaluation fixture path must remain inside fixture directory');
+    throw new Error(
+      'Evaluation fixture path must remain inside fixture directory',
+    );
   }
 
   const manifest = readJson<EvaluationManifest>(fixtureDir, 'manifest.json');
@@ -40,9 +40,12 @@ export function loadEvaluationFixtures(
 function readJson<T>(fixtureDir: string, fileName: string): T {
   const filePath = resolve(fixtureDir, fileName);
   if (relative(fixtureDir, filePath).startsWith('..')) {
-    throw new Error('Evaluation fixture path must remain inside fixture directory');
+    throw new Error(
+      'Evaluation fixture path must remain inside fixture directory',
+    );
   }
-  if (!existsSync(filePath)) throw new Error(`Missing evaluation fixture: ${fileName}`);
+  if (!existsSync(filePath))
+    throw new Error(`Missing evaluation fixture: ${fileName}`);
   return JSON.parse(readFileSync(filePath, 'utf8')) as T;
 }
 
@@ -65,7 +68,9 @@ function validate(
   if (repositories.length < 6) {
     throw new Error('Evaluation fixtures require at least six repositories');
   }
-  const repositoryIds = new Set(repositories.map((repository) => repository.id));
+  const repositoryIds = new Set(
+    repositories.map((repository) => repository.id),
+  );
   if (repositoryIds.size !== repositories.length) {
     throw new Error('Evaluation repositories must have unique IDs');
   }
@@ -90,6 +95,8 @@ function validate(
         judgment.higherRepositoryId === judgment.lowerRepositoryId,
     )
   ) {
-    throw new Error('Evaluation ranking judgments reference unknown repositories');
+    throw new Error(
+      'Evaluation ranking judgments reference unknown repositories',
+    );
   }
 }

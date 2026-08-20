@@ -1,9 +1,15 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { ConfigService } from '@nestjs/config';
-import type { RepoAnalysisResult, RepoContext } from '../analysis/dto/analysis.dto';
+import type {
+  RepoAnalysisResult,
+  RepoContext,
+} from '../analysis/dto/analysis.dto';
 import { LlmService } from '../analysis/llm.service';
-import { createEvaluationReport, renderMarkdownReport } from './evaluation-report';
+import {
+  createEvaluationReport,
+  renderMarkdownReport,
+} from './evaluation-report';
 import { EvaluationService } from './evaluation.service';
 import { loadEvaluationFixtures } from './fixture-loader';
 
@@ -28,7 +34,8 @@ export async function runLiveEvaluation(
   const analyze =
     options.analyze ??
     ((context: RepoContext) => {
-      if (!liveService) throw new Error('Live evaluation service is unavailable');
+      if (!liveService)
+        throw new Error('Live evaluation service is unavailable');
       return liveService.analyzeRepo(context);
     });
   const startedAt = options.now?.() ?? new Date();
@@ -63,7 +70,10 @@ export async function runLiveEvaluation(
     resolve(outputDirectory, `${stem}.json`),
     `${JSON.stringify(report, null, 2)}\n`,
   );
-  writeFileSync(resolve(outputDirectory, `${stem}.md`), renderMarkdownReport(report));
+  writeFileSync(
+    resolve(outputDirectory, `${stem}.md`),
+    renderMarkdownReport(report),
+  );
   return report;
 }
 
@@ -76,7 +86,9 @@ function requireLiveOptIn(environment: Environment): void {
 function requireProviderConfiguration(environment: Environment): void {
   if (environment.LLM_USE_BEDROCK === 'true') {
     if (!environment.AWS_REGION || !environment.LLM_MODEL) {
-      throw new Error('AWS_REGION and LLM_MODEL are required for Bedrock evaluation');
+      throw new Error(
+        'AWS_REGION and LLM_MODEL are required for Bedrock evaluation',
+      );
     }
     return;
   }
@@ -105,7 +117,9 @@ function toProviderShape(result: RepoAnalysisResult): object {
 
 if (require.main === module) {
   runLiveEvaluation().catch((error: unknown) => {
-    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+    process.stderr.write(
+      `${error instanceof Error ? error.message : String(error)}\n`,
+    );
     process.exitCode = 1;
   });
 }

@@ -19,7 +19,10 @@ export class MetricsController {
     @Res() response: Response,
   ): Promise<void> {
     const configuredToken = process.env['METRICS_BEARER_TOKEN'];
-    if (configuredToken && !matchesBearerToken(authorization, configuredToken)) {
+    if (
+      configuredToken &&
+      !matchesBearerToken(authorization, configuredToken)
+    ) {
       throw new UnauthorizedException();
     }
     response.setHeader('Content-Type', this.metrics.contentType());

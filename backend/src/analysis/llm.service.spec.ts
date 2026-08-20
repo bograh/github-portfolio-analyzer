@@ -223,6 +223,8 @@ describe('LlmService', () => {
       });
 
       expect(transport.complete).toHaveBeenCalledTimes(2);
+      // Jest mock call tuples are intentionally untyped.
+      // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
       expect(transport.complete.mock.calls[1][1]).not.toContain(
         CONTEXT.fullName,
       );
