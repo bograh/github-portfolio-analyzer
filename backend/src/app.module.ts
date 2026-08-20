@@ -11,6 +11,7 @@ import { ScoringModule } from './scoring/scoring.module';
 import { JobsModule } from './jobs/jobs.module';
 import { validateEnv } from './common/env.validation';
 import { HealthModule } from './health/health.module';
+import { ObservabilityModule } from './observability/observability.module';
 
 @Module({
   imports: [
@@ -43,6 +44,7 @@ import { HealthModule } from './health/health.module';
     ScoringModule,
     JobsModule,
     HealthModule,
+    ObservabilityModule,
   ],
   controllers: [AppController],
   providers: [AppService],
