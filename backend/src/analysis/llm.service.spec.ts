@@ -32,7 +32,7 @@ const VALID_JSON = JSON.stringify({
   completeness: 'demo-ready',
   notable_qualities: ['tests'],
   complexity_score: 0.4,
-  resume_readiness_score: 1.7,
+  resume_readiness_score: 0.8,
   summary: 'A demo repo.',
   resume_bullet: 'Built a demo repo.',
 });
@@ -171,7 +171,7 @@ describe('LlmService', () => {
   });
 
   describe('analyzeRepo', () => {
-    it('maps the parsed response and clamps scores to 0..1', async () => {
+    it('maps validated parsed response scores', async () => {
       const service = new LlmService(configFor(OPENAI_ENV));
 
       const result = await service.analyzeRepo(CONTEXT);
@@ -179,7 +179,7 @@ describe('LlmService', () => {
       expect(result.purpose).toBe('demo');
       expect(result.techStack).toEqual(['TypeScript']);
       expect(result.complexityScore).toBe(0.4);
-      expect(result.resumeReadinessScore).toBe(1);
+      expect(result.resumeReadinessScore).toBe(0.8);
     });
 
     it('extracts JSON wrapped in prose and code fences (Bedrock has no JSON mode)', async () => {

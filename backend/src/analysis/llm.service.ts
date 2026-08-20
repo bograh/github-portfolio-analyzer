@@ -6,6 +6,7 @@ import { OpenAiTransport } from './llm/openai.transport';
 import { BedrockTransport } from './llm/bedrock.transport';
 import { parseBooleanEnv } from '../common/parse-boolean';
 import { parseNumberEnv } from '../common/parse-number';
+import { parseAnalysisOutput } from './llm/analysis-output.schema';
 
 const MAX_RETRIES = 4;
 const BASE_BACKOFF_MS = 1000;
@@ -27,18 +28,6 @@ Analyze the provided repository context (README, manifests, sampled source) and 
   "resume_bullet": string            // one draft resume bullet
 }
 Base every judgement on evidence in the provided files. Do not invent features.`;
-
-interface RawLlmResponse {
-  purpose?: string;
-  tech_stack?: string[];
-  architectural_patterns?: string;
-  completeness?: string;
-  notable_qualities?: string[];
-  complexity_score?: number;
-  resume_readiness_score?: number;
-  summary?: string;
-  resume_bullet?: string;
-}
 
 @Injectable()
 export class LlmService {
@@ -94,25 +83,14 @@ export class LlmService {
     const userPrompt = this.buildUserPrompt(context);
     const raw = await this.callWithRetry(userPrompt);
 
-    let parsed: RawLlmResponse;
+    let parsed: unknown;
     try {
-      parsed = JSON.parse(extractJsonObject(raw)) as RawLlmResponse;
+      parsed = JSON.parse(extractJsonObject(raw));
     } catch {
       throw new Error('LLM returned invalid JSON');
     }
 
-    return {
-      purpose: parsed.purpose ?? '',
-      techStack: parsed.tech_stack ?? [],
-      architecturalPatterns: parsed.architectural_patterns ?? null,
-      completeness: parsed.completeness ?? null,
-      notableQualities: parsed.notable_qualities ?? [],
-      complexityScore: clamp01(parsed.complexity_score),
-      resumeReadinessScore: clamp01(parsed.resume_readiness_score),
-      summary: parsed.summary ?? '',
-      resumeBullet: parsed.resume_bullet ?? '',
-      raw: parsed,
-    };
+    return { ...parseAnalysisOutput(parsed), raw: parsed };
   }
 
   private async callWithRetry(userPrompt: string): Promise<string> {
@@ -176,11 +154,6 @@ function extractJsonObject(raw: string): string {
   const end = trimmed.lastIndexOf('}');
   if (start === -1 || end === -1 || end < start) return trimmed || '{}';
   return trimmed.slice(start, end + 1);
-}
-
-function clamp01(value: number | undefined): number {
-  if (typeof value !== 'number' || Number.isNaN(value)) return 0;
-  return Math.max(0, Math.min(1, value));
 }
 
 function sleep(ms: number): Promise<void> {
