@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getPortfolio } from '@/lib/api';
+import { requestCache } from '@/lib/request-cache';
 import { PortfolioPanel } from './portfolio-panel';
 import { ToastProvider } from './toast';
 
@@ -14,6 +15,10 @@ vi.mock('@/lib/api', async (importOriginal) => {
 });
 
 describe('PortfolioPanel', () => {
+  beforeEach(() => {
+    requestCache.clear();
+  });
+
   it('directs complete exports to Results', async () => {
     vi.mocked(getPortfolio).mockResolvedValue([
       {
@@ -32,7 +37,7 @@ describe('PortfolioPanel', () => {
       },
     ]);
 
-    render(
+    const first = render(
       <ToastProvider>
         <PortfolioPanel jobId="job-1" />
       </ToastProvider>,
@@ -44,5 +49,15 @@ describe('PortfolioPanel', () => {
     expect(
       screen.queryByRole('link', { name: /markdown/i }),
     ).not.toBeInTheDocument();
+
+    first.unmount();
+    render(
+      <ToastProvider>
+        <PortfolioPanel jobId="job-1" />
+      </ToastProvider>,
+    );
+
+    expect(await screen.findByText('alpha')).toBeVisible();
+    expect(getPortfolio).toHaveBeenCalledTimes(1);
   });
 });

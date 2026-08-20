@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { getPortfolio, togglePin, type PortfolioItem } from '@/lib/api';
+import { requestCache } from '@/lib/request-cache';
 import { useToast } from './toast';
 import { PanelShell } from './panel-shell';
 import { PortfolioCard } from './portfolio-card';
@@ -20,8 +21,9 @@ export function PortfolioPanel({ jobId }: PortfolioPanelProps) {
   useEffect(() => {
     if (!jobId) return;
     let cancelled = false;
-    void getPortfolio(jobId)
-      .then((data) => {
+    void requestCache
+      .get(`analysis/${jobId}/portfolio`, () => getPortfolio(jobId))
+      .then(({ data }) => {
         if (cancelled) return;
         setItems(data);
         setLoadedJobId(jobId);
@@ -45,6 +47,8 @@ export function PortfolioPanel({ jobId }: PortfolioPanelProps) {
     if (!jobId) return;
     try {
       await togglePin(jobId, item.id);
+      requestCache.invalidate(`analysis/${jobId}/portfolio`);
+      requestCache.invalidate(`analysis/${jobId}/results`);
       setItems((previous) =>
         previous.filter((candidate) => candidate.id !== item.id),
       );
