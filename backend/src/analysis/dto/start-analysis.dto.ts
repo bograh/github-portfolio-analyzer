@@ -1,4 +1,4 @@
-import { IsDateString, IsOptional, Validate } from 'class-validator';
+import { IsBoolean, IsDateString, IsOptional, Validate } from 'class-validator';
 import { LanguageFilterArrayConstraint } from './language-filter.validator';
 
 export class StartAnalysisDto {
@@ -8,4 +8,8 @@ export class StartAnalysisDto {
   @IsOptional()
   @IsDateString()
   since?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  includePrivate?: boolean;
 }

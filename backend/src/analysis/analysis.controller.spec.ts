@@ -76,6 +76,7 @@ describe('AnalysisController', () => {
       'user-1',
       ['TypeScript', null],
       '2026-01-01',
+      undefined,
     );
     expect(connectionRepo.findOne).not.toHaveBeenCalled();
     expect(authService.decryptToken).not.toHaveBeenCalled();

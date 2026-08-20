@@ -16,6 +16,7 @@ import { ScoringService } from '../scoring/scoring.service';
 import { HeuristicScore } from '../scoring/dto/score.dto';
 import { LlmService } from './llm.service';
 import { AuthService } from '../auth/auth.service';
+import { ConsentService } from '../auth/consent.service';
 import type { RepoContext } from './dto/analysis.dto';
 import { PASS2_QUEUE, type Pass2JobData } from './pass2.constants';
 import type { RankedRepo } from '../scoring/dto/score.dto';
@@ -45,6 +46,7 @@ export class AnalysisService {
     private readonly scoringService: ScoringService,
     private readonly llmService: LlmService,
     private readonly authService: AuthService,
+    private readonly consentService: ConsentService,
   ) {}
 
   private async findOwnedJob(
@@ -64,7 +66,17 @@ export class AnalysisService {
     userId: string,
     languages: Array<string | null>,
     since?: string,
+    includePrivate = false,
   ): Promise<{ jobId: string; candidateCount: number }> {
+    if (includePrivate) {
+      const consent = await this.consentService.get(userId);
+      if (!consent.enabled) {
+        throw new BadRequestException(
+          'Private repository analysis requires consent',
+        );
+      }
+    }
+
     const connection = await this.connectionRepo.findOne({
       where: { userId },
     });
@@ -91,6 +103,9 @@ export class AnalysisService {
         .createQueryBuilder('repo')
         .where('repo.ownerId = :userId', { userId })
         .andWhere('repo.available = true');
+      if (!includePrivate) {
+        query.andWhere('repo.private = false');
+      }
       if (since) {
         query.andWhere('repo.pushedAt >= :since', { since });
       }

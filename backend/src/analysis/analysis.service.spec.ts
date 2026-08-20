@@ -15,6 +15,7 @@ import { GithubService } from '../github/github.service';
 import { ScoringService } from '../scoring/scoring.service';
 import { LlmService } from './llm.service';
 import { AuthService } from '../auth/auth.service';
+import { ConsentService } from '../auth/consent.service';
 import { PASS2_QUEUE } from './pass2.constants';
 
 describe('AnalysisService', () => {
@@ -32,6 +33,7 @@ describe('AnalysisService', () => {
   let mockScoringService: Partial<Record<keyof ScoringService, jest.Mock>>;
   let mockLlmService: Partial<Record<keyof LlmService, jest.Mock>>;
   let mockAuthService: Partial<Record<keyof AuthService, jest.Mock>>;
+  let mockConsentService: Partial<Record<keyof ConsentService, jest.Mock>>;
   let lastSavedJob: Partial<AnalysisJob>;
   let mockRepoQueryBuilder: {
     where: jest.Mock;
@@ -83,6 +85,9 @@ describe('AnalysisService', () => {
 
     mockAuthService = {
       decryptToken: jest.fn(),
+    };
+    mockConsentService = {
+      get: jest.fn(),
     };
 
     mockGithubService = {
@@ -137,6 +142,10 @@ describe('AnalysisService', () => {
           provide: AuthService,
           useValue: mockAuthService,
         },
+        {
+          provide: ConsentService,
+          useValue: mockConsentService,
+        },
       ],
     }).compile();
 
@@ -152,6 +161,7 @@ describe('AnalysisService', () => {
       userId: string,
       languages: Array<string | null>,
       since?: string,
+      includePrivate?: boolean,
     ): Promise<{ jobId: string; candidateCount: number }> =>
       (
         service as unknown as {
@@ -159,9 +169,10 @@ describe('AnalysisService', () => {
             targetUserId: string,
             selectedLanguages: Array<string | null>,
             selectedSince?: string,
+            includePrivate?: boolean,
           ): Promise<{ jobId: string; candidateCount: number }>;
         }
-      ).startAnalysis(userId, languages, since);
+      ).startAnalysis(userId, languages, since, includePrivate);
 
     it('should create a job and complete pass 1', async () => {
       const mockJob: Partial<AnalysisJob> = {
@@ -381,6 +392,40 @@ describe('AnalysisService', () => {
       await expect(
         startCachedAnalysis('user-1', ['TypeScript']),
       ).rejects.toThrow('Refresh repositories before starting analysis');
+      expect(mockRepoQueryBuilder.getMany).not.toHaveBeenCalled();
+    });
+
+    it('excludes private repositories unless private analysis is requested', async () => {
+      const job = { id: 'job-1', status: 'queued' } as Partial<AnalysisJob>;
+      mockJobRepo.create!.mockReturnValue(job);
+      mockJobRepo.save!.mockImplementation((value: Partial<AnalysisJob>) =>
+        Promise.resolve(value),
+      );
+      mockConnectionRepo.findOne!.mockResolvedValue({
+        lastRepoSyncAt: new Date(),
+      });
+      mockRepoQueryBuilder.getMany.mockResolvedValue([]);
+
+      await expect(
+        startCachedAnalysis('user-1', ['TypeScript']),
+      ).rejects.toThrow('No repositories match');
+
+      expect(mockRepoQueryBuilder.andWhere).toHaveBeenCalledWith(
+        'repo.private = false',
+      );
+      expect(mockConsentService.get).not.toHaveBeenCalled();
+    });
+
+    it('requires consent before including private repositories', async () => {
+      mockConnectionRepo.findOne!.mockResolvedValue({
+        lastRepoSyncAt: new Date(),
+      });
+      mockConsentService.get!.mockResolvedValue({ enabled: false });
+
+      await expect(
+        startCachedAnalysis('user-1', ['TypeScript'], undefined, true),
+      ).rejects.toThrow('Private repository analysis requires consent');
+
       expect(mockRepoQueryBuilder.getMany).not.toHaveBeenCalled();
     });
   });

@@ -49,6 +49,7 @@ export class AnalysisController {
       user.id,
       body.languages,
       body.since,
+      body.includePrivate,
     );
   }
 
