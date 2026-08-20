@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getResults, type AnalysisJob, type RankedRepo } from '@/lib/api';
 import { ResultsPanel } from './results-panel';
 import { ToastProvider } from './toast';
+import { requestCache } from '@/lib/request-cache';
 
 vi.mock('@/lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/api')>();
@@ -62,6 +63,7 @@ function renderResults() {
 
 describe('ResultsPanel', () => {
   beforeEach(() => {
+    requestCache.clear();
     vi.mocked(getResults).mockResolvedValue({
       top10: [ranked],
       remaining: [],
@@ -84,7 +86,7 @@ describe('ResultsPanel', () => {
     renderResults();
 
     expect(await screen.findByText('portfolio-analyzer')).toBeVisible();
-    expect(getResults).toHaveBeenCalledTimes(2);
+    expect(getResults).toHaveBeenCalledTimes(1);
   });
 
   it('explains that an active run has no results yet', async () => {

@@ -10,6 +10,7 @@ import {
   type ResultsResponse,
   type ResultsSort,
 } from '@/lib/api';
+import { requestCache } from '@/lib/request-cache';
 import { useToast } from './toast';
 import { PanelShell } from './panel-shell';
 import { ResultCard } from './result-card';
@@ -44,8 +45,12 @@ export function ResultsPanel({ jobId }: ResultsPanelProps) {
   useEffect(() => {
     if (!jobId) return;
     let cancelled = false;
-    void getResults(jobId, sort, filter)
-      .then((nextData) => {
+    void requestCache
+      .get(
+        `analysis/${jobId}/results?sort=${sort}&filter=${filter}`,
+        () => getResults(jobId, sort, filter),
+      )
+      .then(({ data: nextData }) => {
         if (cancelled) return;
         setLoaded({ key: requestKey, data: nextData });
         setLoadError(null);
