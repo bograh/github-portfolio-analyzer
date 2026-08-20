@@ -4,9 +4,10 @@ import {
   ExceptionFilter,
   HttpException,
   HttpStatus,
-  Logger,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
+import { AppLogger } from '../observability/app-logger.service';
+import { requestContext } from '../observability/request-context.middleware';
 
 /**
  * Catches everything and emits a standardized error shape:
@@ -15,7 +16,7 @@ import type { Request, Response } from 'express';
  */
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
-  private readonly logger = new Logger(AllExceptionsFilter.name);
+  private readonly logger = new AppLogger();
 
   catch(exception: unknown, host: ArgumentsHost): void {
     const ctx = host.switchToHttp();
@@ -37,12 +38,18 @@ export class AllExceptionsFilter implements ExceptionFilter {
           : (message ?? exception.message);
       }
     } else if (exception instanceof Error) {
-      this.logger.error(
-        `Unhandled error on ${request.method} ${request.url}: ${exception.message}`,
-        exception.stack,
-      );
+      this.logger.error('unhandled_exception', {
+        method: request.method,
+        route: request.path,
+        statusCode,
+        message: exception.message,
+      });
     }
 
-    response.status(statusCode).json({ error, statusCode });
+    response.status(statusCode).json({
+      error,
+      statusCode,
+      requestId: requestContext.getStore()?.requestId,
+    });
   }
 }
