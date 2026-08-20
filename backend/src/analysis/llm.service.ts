@@ -78,6 +78,7 @@ export class LlmService {
   }
 
   async analyzeRepo(context: RepoContext): Promise<RepoAnalysisResult> {
+    const startedAt = Date.now();
     const prompt = new PromptBuilder(
       positiveIntegerEnv(
         this.config.get('LLM_MAX_FILE_BYTES'),
@@ -96,7 +97,7 @@ export class LlmService {
     );
 
     const first = parseResult(raw);
-    if (first !== null) return first;
+    if (first !== null) return this.withProvenance(first, startedAt, false);
 
     const repaired = await this.callWithRetry(
       REPAIR_SYSTEM_PROMPT,
@@ -104,7 +105,28 @@ export class LlmService {
     );
     const parsed = parseResult(repaired);
     if (parsed === null) throw new LlmOutputError();
-    return parsed;
+    return this.withProvenance(parsed, startedAt, true);
+  }
+
+  private withProvenance(
+    result: Omit<RepoAnalysisResult, 'provenance'>,
+    startedAt: number,
+    repaired: boolean,
+  ): RepoAnalysisResult {
+    return {
+      ...result,
+      provenance: {
+        provider: this.transport.name,
+        model: this.config.getOrThrow<string>('LLM_MODEL'),
+        promptVersion: 'prompt-v1',
+        outputSchemaVersion: 'analysis-output-v1',
+        scoringVersion: 'scoring-v1',
+        latencyMs: Date.now() - startedAt,
+        inputTokens: null,
+        outputTokens: null,
+        repaired,
+      },
+    };
   }
 
   private async callWithRetry(
@@ -133,7 +155,9 @@ export class LlmService {
   }
 }
 
-function parseResult(raw: string): RepoAnalysisResult | null {
+function parseResult(
+  raw: string,
+): Omit<RepoAnalysisResult, 'provenance'> | null {
   try {
     const parsed: unknown = JSON.parse(extractJsonObject(raw));
     return { ...parseAnalysisOutput(parsed), raw: parsed };

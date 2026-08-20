@@ -483,6 +483,17 @@ describe('AnalysisService', () => {
         summary: 'A neat tool.',
         resumeBullet: 'Built a neat tool.',
         raw: { purpose: 'A tool' },
+        provenance: {
+          provider: 'openai-compatible',
+          model: 'gpt-4o-mini',
+          promptVersion: 'prompt-v1',
+          outputSchemaVersion: 'analysis-output-v1',
+          scoringVersion: 'scoring-v1',
+          latencyMs: 24,
+          inputTokens: null,
+          outputTokens: null,
+          repaired: false,
+        },
       });
       mockRepoAnalysisRepo.findOne!.mockResolvedValue(null);
       mockRepoAnalysisRepo.create!.mockImplementation(
@@ -504,6 +515,8 @@ describe('AnalysisService', () => {
       expect(result.repoId).toBe('repo-1');
       expect(result.purpose).toBe('A tool');
       expect(result.complexityScore).toBe(0.7);
+      expect(result.llmProvider).toBe('openai-compatible');
+      expect(result.promptVersion).toBe('prompt-v1');
     });
 
     it('throws when the repo is missing', async () => {

@@ -312,6 +312,15 @@ export class AnalysisService {
     analysis.summary = result.summary;
     analysis.resumeBullet = result.resumeBullet;
     analysis.rawAiResponse = result.raw;
+    analysis.llmProvider = result.provenance.provider;
+    analysis.llmModel = result.provenance.model;
+    analysis.promptVersion = result.provenance.promptVersion;
+    analysis.outputSchemaVersion = result.provenance.outputSchemaVersion;
+    analysis.scoringVersion = result.provenance.scoringVersion;
+    analysis.llmLatencyMs = result.provenance.latencyMs;
+    analysis.llmInputTokens = result.provenance.inputTokens;
+    analysis.llmOutputTokens = result.provenance.outputTokens;
+    analysis.llmRepaired = result.provenance.repaired;
 
     return this.analysisRepo.save(analysis);
   }

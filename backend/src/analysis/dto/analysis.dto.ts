@@ -20,4 +20,17 @@ export interface RepoAnalysisResult {
   summary: string;
   resumeBullet: string;
   raw: unknown;
+  provenance: AnalysisProvenance;
+}
+
+export interface AnalysisProvenance {
+  provider: string;
+  model: string;
+  promptVersion: 'prompt-v1';
+  outputSchemaVersion: 'analysis-output-v1';
+  scoringVersion: 'scoring-v1';
+  latencyMs: number;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  repaired: boolean;
 }
