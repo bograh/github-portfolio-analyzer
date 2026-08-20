@@ -11,7 +11,7 @@ describe('AuthService', () => {
   beforeEach(async () => {
     configGet = jest.fn().mockImplementation((key: string) => {
       const env: Record<string, string> = {
-        TOKEN_ENCRYPTION_KEY: 'a-32-byte-secret-key-for-gcm!!',
+        TOKEN_ENCRYPTION_KEY: Buffer.alloc(32, 9).toString('base64'),
         GITHUB_APP_CLIENT_ID: 'test-client-id',
         GITHUB_APP_CLIENT_SECRET: 'test-client-secret',
         GITHUB_OAUTH_CALLBACK_URL: 'http://localhost:3001/auth/github/callback',
@@ -50,7 +50,7 @@ describe('AuthService', () => {
       const original = 'gho_test_access_token_12345';
       const encrypted = service.encryptToken(original);
       expect(encrypted).not.toBe(original);
-      expect(encrypted).toContain(':');
+      expect(encrypted).toMatch(/^v1:[^:]+:[^:]+:[^:]+$/);
 
       const decrypted = service.decryptToken(encrypted);
       expect(decrypted).toBe(original);
@@ -62,6 +62,21 @@ describe('AuthService', () => {
       const enc2 = service.encryptToken(token);
       expect(enc1).not.toBe(enc2);
     });
+  });
+
+  it('decrypts legacy unversioned ciphertext during key migration', () => {
+    const legacyCiphertext =
+      '01010101010101010101010101010101:ec210dbbd1b2621a47127f8f52d228c7974b0d7dd06e9b54ffbb54:4b251c82ce30fde954c08c740fe20678';
+
+    expect(service.decryptToken(legacyCiphertext)).toBe(
+      'gho_test_access_token_12345',
+    );
+  });
+
+  it('rejects malformed encrypted token envelopes', () => {
+    expect(() => service.decryptToken('v1:not:valid')).toThrow(
+      UnauthorizedException,
+    );
   });
 
   describe('issueJwt', () => {

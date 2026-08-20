@@ -7,7 +7,8 @@ const BASE_ENV = {
   GITHUB_APP_CLIENT_ID: 'id',
   GITHUB_APP_CLIENT_SECRET: 'secret',
   GITHUB_OAUTH_CALLBACK_URL: 'http://localhost:3001/auth/github/callback',
-  TOKEN_ENCRYPTION_KEY: 'key',
+  TOKEN_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'),
+  JWT_SECRET: 'test-jwt-secret-with-sufficient-entropy',
   LLM_MODEL: 'gpt-4o-mini',
 };
 
@@ -77,5 +78,26 @@ describe('validateEnv', () => {
     expect(() => validateEnv({ ...BEDROCK_ENV, LLM_USE_BEDROCK: '' })).toThrow(
       /LLM_BASE_URL, LLM_API_KEY/,
     );
+  });
+
+  it('requires a dedicated JWT secret', () => {
+    expect(() => validateEnv(without(OPENAI_ENV, 'JWT_SECRET'))).toThrow(
+      /JWT_SECRET/,
+    );
+  });
+
+  it('rejects malformed token encryption keys', () => {
+    expect(() =>
+      validateEnv({ ...OPENAI_ENV, TOKEN_ENCRYPTION_KEY: 'not base64!' }),
+    ).toThrow(/base64-encoded 32-byte key/);
+  });
+
+  it('rejects token encryption keys that are not 32 bytes', () => {
+    expect(() =>
+      validateEnv({
+        ...OPENAI_ENV,
+        TOKEN_ENCRYPTION_KEY: Buffer.alloc(31, 7).toString('base64'),
+      }),
+    ).toThrow(/base64-encoded 32-byte key/);
   });
 });

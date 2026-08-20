@@ -66,6 +66,12 @@ export class AuthService {
 
   private deriveKey(): Buffer {
     const raw = this.config.get<string>('TOKEN_ENCRYPTION_KEY')!;
+    return Buffer.from(raw, 'base64');
+  }
+
+  /** Compatibility key for tokens stored before the base64 key format. */
+  private deriveLegacyKey(): Buffer {
+    const raw = this.config.get<string>('TOKEN_ENCRYPTION_KEY')!;
     const buf = Buffer.alloc(32);
     const key = Buffer.from(raw, 'utf-8');
     key.copy(buf, 0, 0, Math.min(key.length, 32));
@@ -81,20 +87,44 @@ export class AuthService {
       cipher.final(),
     ]);
     const tag = cipher.getAuthTag();
-    return `${iv.toString('hex')}:${encrypted.toString('hex')}:${tag.toString('hex')}`;
+    return `v1:${iv.toString('hex')}:${encrypted.toString('hex')}:${tag.toString('hex')}`;
   }
 
   decryptToken(encrypted: string): string {
-    const key = this.deriveKey();
-    const [ivHex, dataHex, tagHex] = encrypted.split(':');
-    const iv = Buffer.from(ivHex, 'hex');
-    const data = Buffer.from(dataHex, 'hex');
-    const tag = Buffer.from(tagHex, 'hex');
-    const decipher = crypto.createDecipheriv(ALGORITHM, key, iv);
-    decipher.setAuthTag(tag);
-    const result =
-      decipher.update(data).toString('utf-8') + decipher.final('utf-8');
-    return result;
+    try {
+      const parts = encrypted.split(':');
+      const isVersioned = parts[0] === 'v1';
+      const values = isVersioned ? parts.slice(1) : parts;
+      if (values.length !== 3) {
+        throw new Error('Invalid encrypted token envelope');
+      }
+
+      const [ivHex, dataHex, tagHex] = values;
+      const iv = Buffer.from(ivHex, 'hex');
+      const data = Buffer.from(dataHex, 'hex');
+      const tag = Buffer.from(tagHex, 'hex');
+      if (
+        iv.length !== IV_LENGTH ||
+        data.length === 0 ||
+        tag.length !== 16 ||
+        !/^[0-9a-f]+$/i.test(ivHex) ||
+        !/^[0-9a-f]+$/i.test(dataHex) ||
+        !/^[0-9a-f]+$/i.test(tagHex)
+      ) {
+        throw new Error('Invalid encrypted token envelope');
+      }
+      const decipher = crypto.createDecipheriv(
+        ALGORITHM,
+        isVersioned ? this.deriveKey() : this.deriveLegacyKey(),
+        iv,
+      );
+      decipher.setAuthTag(tag);
+      return (
+        decipher.update(data).toString('utf-8') + decipher.final('utf-8')
+      );
+    } catch {
+      throw new UnauthorizedException('Stored GitHub token is invalid');
+    }
   }
 
   async issueJwt(user: { id: string; username: string }): Promise<string> {

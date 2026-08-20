@@ -14,7 +14,7 @@ import { GithubConnection } from '../database/entities/github-connection.entity'
       imports: [ConfigModule],
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
-        secret: config.get<string>('TOKEN_ENCRYPTION_KEY') || 'default-secret',
+        secret: config.getOrThrow<string>('JWT_SECRET'),
         signOptions: { expiresIn: '7d' },
       }),
     }),

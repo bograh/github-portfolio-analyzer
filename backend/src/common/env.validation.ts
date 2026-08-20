@@ -10,6 +10,7 @@ const REQUIRED_ENV_KEYS = [
   'GITHUB_APP_CLIENT_ID',
   'GITHUB_APP_CLIENT_SECRET',
   'GITHUB_OAUTH_CALLBACK_URL',
+  'JWT_SECRET',
   'TOKEN_ENCRYPTION_KEY',
   'LLM_MODEL',
 ] as const;
@@ -51,6 +52,17 @@ export function validateEnv(
   if (missing.length > 0) {
     throw new Error(
       `Missing required environment variables: ${missing.join(', ')}`,
+    );
+  }
+
+  const encodedEncryptionKey = String(config['TOKEN_ENCRYPTION_KEY']);
+  const encryptionKey = Buffer.from(encodedEncryptionKey, 'base64');
+  if (
+    encryptionKey.length !== 32 ||
+    encryptionKey.toString('base64') !== encodedEncryptionKey
+  ) {
+    throw new Error(
+      'TOKEN_ENCRYPTION_KEY must be a base64-encoded 32-byte key',
     );
   }
 
