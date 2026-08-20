@@ -71,7 +71,10 @@ describe('analysis persistence entities', () => {
         'failureMessage',
       ]),
     );
-    expect(indexProperties(AnalysisCandidate)).toContainEqual(['jobId', 'repoId']);
+    expect(indexProperties(AnalysisCandidate)).toContainEqual([
+      'jobId',
+      'repoId',
+    ]);
     expect(indexProperties(RepoAnalysis)).toContainEqual(['jobId', 'repoId']);
   });
 });

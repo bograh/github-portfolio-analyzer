@@ -472,7 +472,13 @@ export class GithubService {
       return true;
     });
 
-    const readme = await this.fetchReadme(accessToken, owner, repo, safetyPolicy, exclude);
+    const readme = await this.fetchReadme(
+      accessToken,
+      owner,
+      repo,
+      safetyPolicy,
+      exclude,
+    );
 
     const isManifest = (path: string) =>
       MANIFEST_FILES.has(basename(path).toLowerCase());
@@ -531,7 +537,9 @@ export class GithubService {
         octokit.request('GET /repos/{owner}/{repo}/readme', { owner, repo }),
       );
       if (!response.data.content) return null;
-      const content = Buffer.from(response.data.content, 'base64').toString('utf-8');
+      const content = Buffer.from(response.data.content, 'base64').toString(
+        'utf-8',
+      );
       const reason = safetyPolicy.classify(
         'README.md',
         Buffer.byteLength(content, 'utf8'),

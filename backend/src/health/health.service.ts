@@ -19,8 +19,8 @@ export class HealthService implements OnApplicationShutdown {
     @InjectQueue(PASS2_QUEUE) private readonly queue: Queue,
   ) {}
 
-  async live(): Promise<HealthResult> {
-    return { status: 'ok' };
+  live(): Promise<HealthResult> {
+    return Promise.resolve({ status: 'ok' });
   }
 
   async ready(): Promise<HealthResult> {

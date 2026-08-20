@@ -120,9 +120,7 @@ export class AuthService {
         iv,
       );
       decipher.setAuthTag(tag);
-      return (
-        decipher.update(data).toString('utf-8') + decipher.final('utf-8')
-      );
+      return decipher.update(data).toString('utf-8') + decipher.final('utf-8');
     } catch {
       throw new UnauthorizedException('Stored GitHub token is invalid');
     }

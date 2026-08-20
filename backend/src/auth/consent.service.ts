@@ -43,9 +43,7 @@ export class ConsentService {
     return this.toDto(await this.consentRepo.save(consent));
   }
 
-  private toDto(
-    consent: AnalysisConsent | null,
-  ): PrivateAnalysisConsentDto {
+  private toDto(consent: AnalysisConsent | null): PrivateAnalysisConsentDto {
     return {
       enabled: consent?.privateAnalysisEnabled ?? false,
       acceptedAt: consent?.acceptedAt ?? null,

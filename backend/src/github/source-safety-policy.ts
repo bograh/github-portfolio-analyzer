@@ -7,8 +7,10 @@ export type ExclusionReason =
 
 const SENSITIVE_FILENAME = /(^|\/)\.env(?:\.|$)|\.(?:pem|key|p12|pfx|crt)$/i;
 const SENSITIVE_PATH = /(^|\/)(?:\.aws|\.ssh|certificates?|secrets?)(?:\/|$)/i;
-const GENERATED_OR_VENDOR = /(^|\/)(?:node_modules|vendor|dist|build|coverage|\.next)(?:\/|$)/i;
-const BINARY_EXTENSION = /\.(?:png|jpe?g|gif|webp|ico|pdf|zip|gz|tar|woff2?|ttf|eot|mp3|mp4|mov|exe|dll|so|dylib)$/i;
+const GENERATED_OR_VENDOR =
+  /(^|\/)(?:node_modules|vendor|dist|build|coverage|\.next)(?:\/|$)/i;
+const BINARY_EXTENSION =
+  /\.(?:png|jpe?g|gif|webp|ico|pdf|zip|gz|tar|woff2?|ttf|eot|mp3|mp4|mov|exe|dll|so|dylib)$/i;
 const SECRET_PATTERN =
   /(?:gh[pousr]_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|(?:api[_-]?key|secret|token)\s*[:=]\s*['"]?[A-Za-z0-9_\-/+=]{20,})/i;
 

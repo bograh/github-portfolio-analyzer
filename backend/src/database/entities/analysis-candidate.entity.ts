@@ -12,11 +12,7 @@ import { AnalysisJob } from './analysis-job.entity';
 import { Repo } from './repo.entity';
 
 export type CandidateStatus =
-  | 'queued'
-  | 'running'
-  | 'completed'
-  | 'failed'
-  | 'cancelled';
+  'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
 
 @Index('UQ_analysis_candidates_job_repo', ['jobId', 'repoId'], {
   unique: true,

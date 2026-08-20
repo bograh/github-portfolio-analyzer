@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/unbound-method */
 import { BadRequestException } from '@nestjs/common';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
@@ -65,9 +66,13 @@ describe('AuthController', () => {
     jest.mocked(oauthState.verify).mockReturnValue(false);
 
     await expect(
-      controller.githubCallback({ code: 'code', state: 'wrong' }, {
-        cookies: { oauth_state: 'expected' },
-      } as never, res as never),
+      controller.githubCallback(
+        { code: 'code', state: 'wrong' },
+        {
+          cookies: { oauth_state: 'expected' },
+        } as never,
+        res as never,
+      ),
     ).rejects.toThrow(BadRequestException);
 
     expect(authService.exchangeCodeForToken).not.toHaveBeenCalled();

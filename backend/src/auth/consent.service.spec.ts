@@ -1,4 +1,7 @@
-import { ConsentService, PRIVATE_ANALYSIS_POLICY_VERSION } from './consent.service';
+import {
+  ConsentService,
+  PRIVATE_ANALYSIS_POLICY_VERSION,
+} from './consent.service';
 
 describe('ConsentService', () => {
   const repo = {
@@ -23,7 +26,7 @@ describe('ConsentService', () => {
   it('grants consent with the current policy version', async () => {
     repo.findOne.mockResolvedValue(null);
     repo.create.mockReturnValue({ userId: 'user-1' });
-    repo.save.mockImplementation(async (value: object) => value);
+    repo.save.mockImplementation((value: object) => value);
 
     await expect(service.grant('user-1')).resolves.toEqual(
       expect.objectContaining({
@@ -41,7 +44,7 @@ describe('ConsentService', () => {
       policyVersion: PRIVATE_ANALYSIS_POLICY_VERSION,
     };
     repo.findOne.mockResolvedValue(consent);
-    repo.save.mockImplementation(async (value: object) => value);
+    repo.save.mockImplementation((value: object) => value);
 
     await expect(service.revoke('user-1')).resolves.toEqual({
       enabled: false,

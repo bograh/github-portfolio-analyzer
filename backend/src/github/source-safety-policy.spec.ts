@@ -23,14 +23,16 @@ describe('SourceSafetyPolicy', () => {
 
   it('excludes high-confidence secrets without returning their value', () => {
     const secret = 'ghp_abcdefghijklmnopqrstuvwxyzABCDEF123456';
-    expect(policy.classify('src/config.ts', 100, `const key = '${secret}'`)).toBe(
-      'suspected_secret',
-    );
+    expect(
+      policy.classify('src/config.ts', 100, `const key = '${secret}'`),
+    ).toBe('suspected_secret');
   });
 
   it('keeps ordinary README, manifest, and source files eligible', () => {
     expect(policy.classify('README.md', 100, '# Project')).toBeNull();
     expect(policy.classify('package.json', 100, '{"name":"app"}')).toBeNull();
-    expect(policy.classify('src/main.ts', 100, 'export const run = () => 1')).toBeNull();
+    expect(
+      policy.classify('src/main.ts', 100, 'export const run = () => 1'),
+    ).toBeNull();
   });
 });

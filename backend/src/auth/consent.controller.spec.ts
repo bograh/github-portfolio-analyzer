@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/unbound-method */
 import { ConsentController } from './consent.controller';
 import { ConsentService } from './consent.service';
 

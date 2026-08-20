@@ -29,6 +29,7 @@ describe('AnalysisService', () => {
     Record<keyof Repository<GithubConnection>, jest.Mock>
   >;
   let mockQueue: { addBulk: jest.Mock };
+  let lastEnqueued: Array<{ opts: { jobId?: string } }>;
   let mockGithubService: Partial<Record<keyof GithubService, jest.Mock>>;
   let mockScoringService: Partial<Record<keyof ScoringService, jest.Mock>>;
   let mockLlmService: Partial<Record<keyof LlmService, jest.Mock>>;
@@ -80,8 +81,12 @@ describe('AnalysisService', () => {
     };
 
     mockQueue = {
-      addBulk: jest.fn().mockResolvedValue([]),
+      addBulk: jest.fn((jobs: Array<{ opts: { jobId?: string } }>) => {
+        lastEnqueued = jobs;
+        return Promise.resolve([]);
+      }),
     };
+    lastEnqueued = [];
 
     mockAuthService = {
       decryptToken: jest.fn(),
@@ -508,15 +513,9 @@ describe('AnalysisService', () => {
 
       expect(lastSavedJob.status).toBe('pass2_started');
       expect(mockQueue.addBulk).toHaveBeenCalledTimes(1);
-      const firstCall = mockQueue.addBulk.mock.calls[0] as unknown[];
-      const enqueued = firstCall[0] as unknown[];
-      expect(enqueued).toHaveLength(2);
-      expect(enqueued).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            opts: expect.objectContaining({ jobId: 'analysis:job-1:repo-1' }),
-          }),
-        ]),
+      expect(lastEnqueued).toHaveLength(2);
+      expect(lastEnqueued.map((job) => job.opts.jobId)).toContain(
+        'analysis:job-1:repo-1',
       );
       expect(result).toEqual({ jobId: 'job-1', queued: 2 });
     });

@@ -1,6 +1,9 @@
 import { Controller, Delete, Get, Put, Req, UseGuards } from '@nestjs/common';
 import { AuthGuard } from './auth.guard';
-import { ConsentService, type PrivateAnalysisConsentDto } from './consent.service';
+import {
+  ConsentService,
+  type PrivateAnalysisConsentDto,
+} from './consent.service';
 import type { AuthenticatedRequest } from './types';
 
 @Controller('auth/consent/private-analysis')
@@ -19,9 +22,7 @@ export class ConsentController {
   }
 
   @Delete()
-  revoke(
-    @Req() req: AuthenticatedRequest,
-  ): Promise<PrivateAnalysisConsentDto> {
+  revoke(@Req() req: AuthenticatedRequest): Promise<PrivateAnalysisConsentDto> {
     return this.consentService.revoke(req.user.sub);
   }
 }
