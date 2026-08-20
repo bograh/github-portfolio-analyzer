@@ -71,4 +71,27 @@ pnpm exec jest --runInBand
 pnpm build
 pnpm exec eslint "{src,apps,libs,test}/**/*.ts"
 pnpm migration:run
+pnpm eval:recorded
+# Requires explicit acknowledgement and configured LLM provider credentials.
+EVAL_LIVE=true pnpm eval:live
+```
+
+## Job execution and operations
+
+Pass one selects candidates; pass two creates one durable execution row per
+job/repository pair. Workers atomically claim rows, so duplicate BullMQ
+delivery does not repeat an LLM call. Candidate failures expose only a safe
+category and sanitized message to the job owner. Cancelling or terminally
+settling a job releases its Redis active-analysis slot.
+
+Prompts are screened and capped by `LLM_MAX_FILE_BYTES` and
+`LLM_MAX_PROMPT_BYTES`. Stored provenance includes provider, model, prompt,
+schema, scoring versions, latency, and repair status. `/metrics` publishes
+bounded operational metrics; set `METRICS_BEARER_TOKEN` when it should require
+a bearer token.
+
+Deploy migrations once before rolling out API replicas:
+
+```sh
+docker compose -f ../docker-compose.prod.yml --profile migrate run --rm migrate
 ```

@@ -94,3 +94,33 @@ pnpm test:run
 pnpm lint
 pnpm build
 ```
+
+## Production operations
+
+Run schema migrations exactly once before API rollout. The production Compose
+file provides a one-shot migration profile:
+
+```sh
+docker compose -f docker-compose.prod.yml --profile migrate run --rm migrate
+docker compose -f docker-compose.prod.yml up -d
+```
+
+`/health/live` checks process liveness; `/health/ready` additionally requires
+Postgres and Redis. `/metrics` exposes bounded Prometheus metrics; set
+`METRICS_BEARER_TOKEN` to protect it. Expensive operations are Redis-limited:
+repository refreshes default to 6/hour, analysis starts to 10/day, and each
+user has at most 2 active analyses. Limits are configurable through the
+backend environment.
+
+Analysis prompts are screened, isolated as untrusted data, and bounded by
+`LLM_MAX_FILE_BYTES` and `LLM_MAX_PROMPT_BYTES`. Each result records provider,
+model, prompt/schema/scoring versions, latency, and whether a repair attempt
+was needed. Raw provider output is never returned in exports or logs.
+
+Synthetic quality checks never send repository data to a live provider:
+
+```sh
+cd backend
+pnpm eval:recorded
+EVAL_LIVE=true pnpm eval:live # explicit opt-in only
+```

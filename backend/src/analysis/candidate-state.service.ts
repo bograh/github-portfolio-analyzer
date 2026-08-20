@@ -1,10 +1,11 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import {
   AnalysisCandidate,
   type CandidateStatus,
 } from '../database/entities/analysis-candidate.entity';
 import { AnalysisJob } from '../database/entities/analysis-job.entity';
+import { RateLimitService } from '../common/rate-limit.service';
 
 export interface CandidateFailure {
   category: string;
@@ -13,7 +14,10 @@ export interface CandidateFailure {
 
 @Injectable()
 export class CandidateStateService {
-  constructor(private readonly dataSource: DataSource) {}
+  constructor(
+    private readonly dataSource: DataSource,
+    @Optional() private readonly rateLimits?: RateLimitService,
+  ) {}
 
   async createCandidates(jobId: string, repoIds: string[]): Promise<void> {
     if (repoIds.length === 0) return;
@@ -169,6 +173,7 @@ export class CandidateStateService {
         (counts.get('queued') ?? 0) + (counts.get('running') ?? 0);
       if (job.status === 'pass2_started' && unfinished === 0) {
         job.status = 'pass2_complete';
+        await this.rateLimits?.releaseActive(job.userId, job.id);
       }
       await jobRepo.save(job);
     });
