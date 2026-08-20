@@ -242,7 +242,10 @@ export function RepositoriesPanel({
         </div>
       )}
 
-      <PrivateAnalysisConsent onChange={setPrivateAnalysisEnabled} />
+      <PrivateAnalysisConsent
+        excludedCount={privateExcludedCount}
+        onChange={setPrivateAnalysisEnabled}
+      />
 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <p className="text-xs text-muted">

@@ -10,6 +10,7 @@ import {
 
 export interface PrivateAnalysisConsentProps {
   onChange: (enabled: boolean) => void;
+  excludedCount?: number;
 }
 
 const INITIAL_STATE: PrivateAnalysisConsentState = {
@@ -20,6 +21,7 @@ const INITIAL_STATE: PrivateAnalysisConsentState = {
 
 export function PrivateAnalysisConsent({
   onChange,
+  excludedCount = 0,
 }: PrivateAnalysisConsentProps) {
   const [consent, setConsent] = useState<PrivateAnalysisConsentState | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -67,10 +69,12 @@ export function PrivateAnalysisConsent({
           ? 'Private repository analysis is enabled'
           : 'Private repository analysis is off'}
       </h2>
-      <p className="mt-1 text-xs text-muted">
+      <p className="mt-1 text-xs text-muted" aria-live="polite">
         {consent.enabled
-          ? 'Future analyses may include private repositories selected by your filters.'
-          : 'Private repositories stay visible but are excluded from new analyses.'}
+          ? `${excludedCount} private ${excludedCount === 1 ? 'repository is' : 'repositories are'} eligible for new analyses under the current filters.`
+          : excludedCount > 0
+            ? `${excludedCount} private ${excludedCount === 1 ? 'repository is' : 'repositories are'} excluded from new analyses.`
+            : 'Private repositories stay visible but are excluded from new analyses.'}
       </p>
       {error && <p role="alert" className="mt-2 text-xs text-danger">{error}</p>}
       {consent.enabled ? (
@@ -82,8 +86,17 @@ export function PrivateAnalysisConsent({
           Disable private analysis
         </button>
       ) : confirming ? (
-        <div className="mt-3 rounded-xl border border-warning/30 bg-warning/10 p-3">
-          <p className="text-xs text-fg">
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="private-analysis-confirmation"
+          aria-describedby="private-analysis-warning"
+          className="mt-3 rounded-xl border border-warning/30 bg-warning/10 p-3"
+        >
+          <h3 id="private-analysis-confirmation" className="text-xs font-medium text-fg">
+            Confirm private analysis
+          </h3>
+          <p id="private-analysis-warning" className="mt-1 text-xs text-fg">
             Selected source files will be sent to the configured AI provider. Do not enable this for repositories whose code you cannot share with that provider.
           </p>
           <div className="mt-3 flex gap-2">

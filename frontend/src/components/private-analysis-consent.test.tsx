@@ -37,6 +37,10 @@ describe('PrivateAnalysisConsent', () => {
     await user.click(
       screen.getByRole('button', { name: 'Enable private analysis' }),
     );
+    expect(screen.getByRole('alertdialog')).toHaveAttribute(
+      'aria-describedby',
+      'private-analysis-warning',
+    );
     expect(
       screen.getByText(/selected source files will be sent/i),
     ).toBeVisible();
@@ -45,6 +49,14 @@ describe('PrivateAnalysisConsent', () => {
 
     expect(grantPrivateAnalysisConsent).toHaveBeenCalledOnce();
     expect(await screen.findByText('Private repository analysis is enabled')).toBeVisible();
+  });
+
+  it('announces how many private repositories are excluded while consent is off', async () => {
+    render(<PrivateAnalysisConsent excludedCount={2} onChange={vi.fn()} />);
+
+    expect(
+      await screen.findByText('2 private repositories are excluded from new analyses.'),
+    ).toBeVisible();
   });
 
   it('allows revocation after consent is active', async () => {
