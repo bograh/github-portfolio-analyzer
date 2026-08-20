@@ -77,4 +77,20 @@ describe('analysis persistence entities', () => {
     ]);
     expect(indexProperties(RepoAnalysis)).toContainEqual(['jobId', 'repoId']);
   });
+
+  it('persists bounded analysis provenance without retaining source content', () => {
+    expect(columnNames(RepoAnalysis)).toEqual(
+      expect.arrayContaining([
+        'llmProvider',
+        'llmModel',
+        'promptVersion',
+        'outputSchemaVersion',
+        'scoringVersion',
+        'llmLatencyMs',
+        'llmInputTokens',
+        'llmOutputTokens',
+        'llmRepaired',
+      ]),
+    );
+  });
 });

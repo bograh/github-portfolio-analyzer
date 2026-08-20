@@ -63,6 +63,33 @@ export class RepoAnalysis {
   @Column({ type: 'simple-json', nullable: true })
   rawAiResponse!: unknown;
 
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  llmProvider!: string | null;
+
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  llmModel!: string | null;
+
+  @Column({ type: 'varchar', length: 32, nullable: true })
+  promptVersion!: string | null;
+
+  @Column({ type: 'varchar', length: 32, nullable: true })
+  outputSchemaVersion!: string | null;
+
+  @Column({ type: 'varchar', length: 32, nullable: true })
+  scoringVersion!: string | null;
+
+  @Column({ type: 'int', nullable: true })
+  llmLatencyMs!: number | null;
+
+  @Column({ type: 'int', nullable: true })
+  llmInputTokens!: number | null;
+
+  @Column({ type: 'int', nullable: true })
+  llmOutputTokens!: number | null;
+
+  @Column({ type: 'boolean', default: false })
+  llmRepaired!: boolean;
+
   @Column({ type: 'boolean', default: false })
   pinned!: boolean;
 
