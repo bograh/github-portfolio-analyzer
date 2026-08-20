@@ -22,6 +22,7 @@ import { PASS2_QUEUE, type Pass2JobData } from './pass2.constants';
 import type { RankedRepo } from '../scoring/dto/score.dto';
 import { CandidateStateService } from './candidate-state.service';
 import { AnalysisCandidate } from '../database/entities/analysis-candidate.entity';
+import { RateLimitService } from '../common/rate-limit.service';
 
 export type ResultsSort =
   'compositeScore' | 'complexityScore' | 'resumeReadinessScore' | 'name';
@@ -52,6 +53,7 @@ export class AnalysisService {
     private readonly authService: AuthService,
     private readonly consentService: ConsentService,
     private readonly candidateState: CandidateStateService,
+    private readonly rateLimits: RateLimitService,
   ) {}
 
   private async findOwnedJob(
@@ -691,6 +693,7 @@ export class AnalysisService {
     job.status = 'cancelled';
     await this.jobRepo.save(job);
     await this.candidateState.cancelUnfinished(jobId);
+    await this.rateLimits.releaseActive(userId, jobId);
 
     if (wasRunningPass2) {
       const pendingJobs = await this.pass2Queue.getJobs([

@@ -12,6 +12,7 @@ import { Repo } from '../database/entities/repo.entity';
 import { RepoAnalysis } from '../database/entities/repo-analysis.entity';
 import { GithubConnection } from '../database/entities/github-connection.entity';
 import { AnalysisCandidate } from '../database/entities/analysis-candidate.entity';
+import { RateLimitService } from '../common/rate-limit.service';
 import { GithubService } from '../github/github.service';
 import { ScoringService } from '../scoring/scoring.service';
 import { LlmService } from './llm.service';
@@ -43,6 +44,7 @@ describe('AnalysisService', () => {
   let mockCandidateState: Partial<
     Record<keyof CandidateStateService, jest.Mock>
   >;
+  let mockRateLimits: Partial<Record<keyof RateLimitService, jest.Mock>>;
   let lastSavedJob: Partial<AnalysisJob>;
   let mockRepoQueryBuilder: {
     where: jest.Mock;
@@ -112,6 +114,7 @@ describe('AnalysisService', () => {
       resetRetryable: jest.fn(),
       reconcileJob: jest.fn(),
     };
+    mockRateLimits = { releaseActive: jest.fn() };
 
     mockGithubService = {
       fetchRepoContents: jest.fn(),
@@ -176,6 +179,10 @@ describe('AnalysisService', () => {
         {
           provide: CandidateStateService,
           useValue: mockCandidateState,
+        },
+        {
+          provide: RateLimitService,
+          useValue: mockRateLimits,
         },
       ],
     }).compile();
@@ -658,6 +665,10 @@ describe('AnalysisService', () => {
       await service.cancelJob('job-1', 'user-1');
 
       expect(mockCandidateState.cancelUnfinished).toHaveBeenCalledWith('job-1');
+      expect(mockRateLimits.releaseActive).toHaveBeenCalledWith(
+        'user-1',
+        'job-1',
+      );
     });
 
     it('resets only retryable persisted candidates', async () => {
