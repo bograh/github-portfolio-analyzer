@@ -22,7 +22,9 @@ import { HealthModule } from './health/health.module';
         autoLoadEntities: true,
         synchronize: false, // use migrations
         migrations: [__dirname + '/database/migrations/*.{ts,js}'],
-        migrationsRun: true,
+        // Run migrations once as an explicit deployment step, not in every
+        // API replica during a rollout.
+        migrationsRun: false,
       }),
       inject: [ConfigService],
     }),

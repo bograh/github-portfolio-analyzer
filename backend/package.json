@@ -23,6 +23,7 @@
     "typeorm": "typeorm-ts-node-commonjs -d src/database/data-source.ts",
     "migration:generate": "pnpm typeorm migration:generate",
     "migration:run": "pnpm typeorm migration:run",
+    "start:migrate": "pnpm migration:run && pnpm start:prod",
     "migration:revert": "pnpm typeorm migration:revert"
   },
   "dependencies": {

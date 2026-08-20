@@ -1,6 +1,7 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseBooleanEnv } from './parse-boolean';
+import { readSecret } from './read-secret';
 
 /** Env keys the app cannot start without, whatever the LLM provider. */
 const REQUIRED_ENV_KEYS = [
@@ -37,6 +38,19 @@ const BEDROCK_ENV_KEYS = ['AWS_REGION'] as const;
 export function validateEnv(
   config: Record<string, unknown>,
 ): Record<string, unknown> {
+  for (const key of [
+    'GITHUB_APP_CLIENT_SECRET',
+    'JWT_SECRET',
+    'TOKEN_ENCRYPTION_KEY',
+    'LLM_API_KEY',
+    'AWS_ACCESS_KEY_ID',
+    'AWS_SECRET_ACCESS_KEY',
+    'AWS_SESSION_TOKEN',
+  ]) {
+    const value = readSecret(config, key);
+    if (value !== undefined) config[key] = value;
+  }
+
   const useBedrock = parseBooleanEnv(
     config['LLM_USE_BEDROCK'],
     'LLM_USE_BEDROCK',
@@ -73,6 +87,15 @@ export function validateEnv(
     if (!Number.isInteger(parsed) || parsed <= 0) {
       throw new Error(`${key} must be a positive integer`);
     }
+  }
+
+  const privateKeyFile = config['GITHUB_APP_PRIVATE_KEY_FILE'];
+  if (privateKeyFile !== undefined && privateKeyFile !== '') {
+    config['GITHUB_APP_PRIVATE_KEY'] = readSecret(
+      config,
+      'GITHUB_APP_PRIVATE_KEY',
+    );
+    return config;
   }
 
   const keyPath = config['GITHUB_APP_PRIVATE_KEY'] as string | undefined;
