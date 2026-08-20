@@ -1,11 +1,11 @@
-import { IsString, IsNotEmpty, IsOptional } from 'class-validator';
+import { IsString, IsNotEmpty } from 'class-validator';
 
 export class AuthCallbackQueryDto {
   @IsString()
   @IsNotEmpty()
   code!: string;
 
-  @IsOptional()
   @IsString()
-  state?: string;
+  @IsNotEmpty()
+  state!: string;
 }

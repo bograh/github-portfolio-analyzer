@@ -19,7 +19,7 @@ export class AuthService {
     private readonly config: ConfigService,
   ) {}
 
-  getAuthorizationUrl(): string {
+  getAuthorizationUrl(state?: string): string {
     const clientId = this.config.get<string>('GITHUB_APP_CLIENT_ID');
     const redirectUri = this.config.get<string>('GITHUB_OAUTH_CALLBACK_URL');
     const params = new URLSearchParams({
@@ -27,6 +27,7 @@ export class AuthService {
       redirect_uri: redirectUri!,
       scope: 'repo,user',
     });
+    if (state) params.set('state', state);
     return `https://github.com/login/oauth/authorize?${params.toString()}`;
   }
 

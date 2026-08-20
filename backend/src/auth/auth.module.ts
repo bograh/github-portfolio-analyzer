@@ -5,6 +5,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuthService } from './auth.service';
 import { AuthController } from './auth.controller';
 import { AuthGuard } from './auth.guard';
+import { OAuthStateService } from './oauth-state.service';
 import { User } from '../database/entities/user.entity';
 import { GithubConnection } from '../database/entities/github-connection.entity';
 
@@ -21,7 +22,7 @@ import { GithubConnection } from '../database/entities/github-connection.entity'
     TypeOrmModule.forFeature([User, GithubConnection]),
   ],
   controllers: [AuthController],
-  providers: [AuthService, AuthGuard],
-  exports: [AuthService, AuthGuard, JwtModule],
+  providers: [AuthService, AuthGuard, OAuthStateService],
+  exports: [AuthService, AuthGuard, OAuthStateService, JwtModule],
 })
 export class AuthModule {}

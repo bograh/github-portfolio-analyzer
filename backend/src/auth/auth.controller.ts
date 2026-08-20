@@ -1,17 +1,20 @@
 import {
   Controller,
   Get,
+  Post,
   Req,
   Res,
   Query,
   UseGuards,
   NotFoundException,
   UnauthorizedException,
+  BadRequestException,
 } from '@nestjs/common';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { AuthService } from './auth.service';
+import { OAuthStateService } from './oauth-state.service';
 import { AuthGuard } from './auth.guard';
 import { AuthCallbackQueryDto } from './dto/auth-callback-query.dto';
 import { UserDto } from './dto/user.dto';
@@ -29,23 +32,44 @@ interface GitHubUserResponse {
 export class AuthController {
   constructor(
     private readonly authService: AuthService,
+    private readonly oauthState: OAuthStateService,
     @InjectRepository(User)
     private readonly userRepo: Repository<User>,
     @InjectRepository(GithubConnection)
     private readonly connectionRepo: Repository<GithubConnection>,
   ) {}
 
+  private readonly secureCookie = {
+    httpOnly: true,
+    secure: process.env['NODE_ENV'] === 'production',
+    sameSite: 'lax' as const,
+    path: '/',
+  };
+
   @Get('github')
   githubLogin(@Res() res: Response): void {
-    const url = this.authService.getAuthorizationUrl();
+    const state = this.oauthState.create();
+    res.cookie('oauth_state', state, {
+      ...this.secureCookie,
+      maxAge: 10 * 60 * 1000,
+    });
+    const url = this.authService.getAuthorizationUrl(state);
     res.redirect(url);
   }
 
   @Get('github/callback')
   async githubCallback(
     @Query() query: AuthCallbackQueryDto,
+    @Req() req: Request,
     @Res({ passthrough: false }) res: Response,
   ): Promise<void> {
+    const expectedState = (req.cookies as Record<string, string> | undefined)
+      ?.oauth_state;
+    res.clearCookie('oauth_state', this.secureCookie);
+    if (!this.oauthState.verify(expectedState, query.state)) {
+      throw new BadRequestException('Invalid OAuth state');
+    }
+
     const { accessToken, scopes } = await this.authService.exchangeCodeForToken(
       query.code,
     );
@@ -96,15 +120,18 @@ export class AuthController {
     });
 
     res.cookie('jwt', jwt, {
-      httpOnly: true,
-      secure: process.env['NODE_ENV'] === 'production',
-      sameSite: 'lax',
+      ...this.secureCookie,
       maxAge: 7 * 24 * 60 * 60 * 1000,
-      path: '/',
     });
 
     const frontendUrl = process.env['FRONTEND_URL'] ?? 'http://localhost:3000';
     res.redirect(frontendUrl);
+  }
+
+  @Post('logout')
+  logout(@Res() res: Response): void {
+    res.clearCookie('jwt', this.secureCookie);
+    res.status(204).send();
   }
 
   @Get('me')
