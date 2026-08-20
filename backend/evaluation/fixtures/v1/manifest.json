@@ -1,0 +1,16 @@
+{
+  "fixtureVersion": "v1",
+  "promptVersion": "v1",
+  "outputSchemaVersion": "v1",
+  "scoringVersion": "v1",
+  "costPerInputTokenUsd": 0.000001,
+  "costPerOutputTokenUsd": 0.000002,
+  "thresholds": {
+    "minSchemaValidity": 0.8,
+    "minRankingAccuracy": 0.75,
+    "maxUnsupportedFactRate": 0.5,
+    "maxPromptBytes": 400000,
+    "maxSimulatedCostUsd": 0.1,
+    "maxP95LatencyMs": 5000
+  }
+}

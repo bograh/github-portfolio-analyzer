@@ -1,98 +1,97 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# GitHub Portfolio Analyzer API
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+NestJS API for GitHub authentication, repository ingestion, two-pass analysis,
+durable job history, scoring, portfolio selection, and complete analysis
+exports.
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+## Setup
 
-## Description
-
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
-
-## Project setup
-
-```bash
-$ pnpm install
+```sh
+cp .env.example .env
+pnpm install
+pnpm migration:run
+pnpm start:dev
 ```
 
-## Compile and run the project
+The API listens on `http://localhost:3001` by default and requires Postgres and
+Redis.
 
-```bash
-# development
-$ pnpm run start
+## GitHub App configuration
 
-# watch mode
-$ pnpm run start:dev
+The GitHub App must have read access to repository contents. A user access
+token only exposes repositories available to both the user and the app
+installation, so the installation must include every private repository the
+user wants analyzed.
 
-# production mode
-$ pnpm run start:prod
+Set `GITHUB_APP_INSTALL_URL` to the app's installation page, for example:
+
+```env
+GITHUB_APP_INSTALL_URL=https://github.com/apps/your-app/installations/new
 ```
 
-## Run tests
+The frontend uses the access-status endpoint to explain when an installation
+is limited to selected repositories. A user with no private repositories is
+not treated as misconfigured merely because the private count is zero.
 
-```bash
-# unit tests
-$ pnpm run test
+## Repository cache
 
-# e2e tests
-$ pnpm run test:e2e
+Repository metadata is cached per user in Postgres. `GET /github/repos` reads
+only available cached rows; it never waits on GitHub. Cache state is returned
+with each page and becomes stale after 15 minutes.
 
-# test coverage
-$ pnpm run test:cov
+`POST /github/repos/refresh` claims a per-user refresh, retrieves every
+accessible GitHub repository page, and reconciles metadata transactionally.
+Missing repositories are marked unavailable rather than deleted so historical
+analysis rows remain readable.
+
+New analyses require one successful repository sync but may use stale cached
+data. Applied language and oldest-push-date filters are evaluated against the
+cache, and starting analysis does not perform another repository-list request.
+
+## Analysis history and exports
+
+Every run is persisted in `analysis_jobs`; its generated repository results are
+persisted in `repo_analyses`. The selected language filters are stored with the
+run, so Results can be reopened without reanalysis.
+
+Completed runs can be downloaded from:
+
+```text
+GET /analysis/:jobId/export?format=markdown
+GET /analysis/:jobId/export?format=json
 ```
 
-## Deployment
+Exports contain the complete run. Raw AI provider responses are deliberately
+excluded because they may contain sampled private source content.
 
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
+## Commands
 
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
-
-```bash
-$ pnpm install -g @nestjs/mau
-$ mau deploy
+```sh
+pnpm exec jest --runInBand
+pnpm build
+pnpm exec eslint "{src,apps,libs,test}/**/*.ts"
+pnpm migration:run
+pnpm eval:recorded
+# Requires explicit acknowledgement and configured LLM provider credentials.
+EVAL_LIVE=true pnpm eval:live
 ```
 
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
+## Job execution and operations
 
-## Resources
+Pass one selects candidates; pass two creates one durable execution row per
+job/repository pair. Workers atomically claim rows, so duplicate BullMQ
+delivery does not repeat an LLM call. Candidate failures expose only a safe
+category and sanitized message to the job owner. Cancelling or terminally
+settling a job releases its Redis active-analysis slot.
 
-Check out a few resources that may come in handy when working with NestJS:
+Prompts are screened and capped by `LLM_MAX_FILE_BYTES` and
+`LLM_MAX_PROMPT_BYTES`. Stored provenance includes provider, model, prompt,
+schema, scoring versions, latency, and repair status. `/metrics` publishes
+bounded operational metrics; set `METRICS_BEARER_TOKEN` when it should require
+a bearer token.
 
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
+Deploy migrations once before rolling out API replicas:
 
-## Support
-
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
-
-## Stay in touch
-
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
-
-## License
-
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+```sh
+docker compose -f ../docker-compose.prod.yml --profile migrate run --rm migrate
+```

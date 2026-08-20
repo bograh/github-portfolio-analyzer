@@ -9,16 +9,24 @@ import { GithubModule } from './github/github.module';
 import { AnalysisModule } from './analysis/analysis.module';
 import { ScoringModule } from './scoring/scoring.module';
 import { JobsModule } from './jobs/jobs.module';
+import { validateEnv } from './common/env.validation';
+import { HealthModule } from './health/health.module';
+import { ObservabilityModule } from './observability/observability.module';
+import { RateLimitModule } from './common/rate-limit.module';
 
 @Module({
   imports: [
-    ConfigModule.forRoot({ isGlobal: true }),
+    ConfigModule.forRoot({ isGlobal: true, validate: validateEnv }),
     TypeOrmModule.forRootAsync({
       useFactory: (config: ConfigService) => ({
         type: 'postgres',
-        url: config.get<string>('DATABASE_URL'),
+        url: config.getOrThrow<string>('DATABASE_URL'),
         autoLoadEntities: true,
         synchronize: false, // use migrations
+        migrations: [__dirname + '/database/migrations/*.{ts,js}'],
+        // Run migrations once as an explicit deployment step, not in every
+        // API replica during a rollout.
+        migrationsRun: false,
       }),
       inject: [ConfigService],
     }),
@@ -36,6 +44,9 @@ import { JobsModule } from './jobs/jobs.module';
     AnalysisModule,
     ScoringModule,
     JobsModule,
+    HealthModule,
+    ObservabilityModule,
+    RateLimitModule,
   ],
   controllers: [AppController],
   providers: [AppService],
