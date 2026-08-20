@@ -511,7 +511,29 @@ describe('AnalysisService', () => {
       const firstCall = mockQueue.addBulk.mock.calls[0] as unknown[];
       const enqueued = firstCall[0] as unknown[];
       expect(enqueued).toHaveLength(2);
+      expect(enqueued).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            opts: expect.objectContaining({ jobId: 'analysis:job-1:repo-1' }),
+          }),
+        ]),
+      );
       expect(result).toEqual({ jobId: 'job-1', queued: 2 });
+    });
+
+    it('does not enqueue a second batch when pass two is already running', async () => {
+      mockJobRepo.findOne!.mockResolvedValue({
+        id: 'job-1',
+        status: 'pass2_started',
+        candidateRepoIds: ['repo-1'],
+        candidateCount: 1,
+      });
+
+      await expect(service.runPass2('job-1', 'user-1')).resolves.toEqual({
+        jobId: 'job-1',
+        queued: 1,
+      });
+      expect(mockQueue.addBulk).not.toHaveBeenCalled();
     });
   });
 

@@ -175,6 +175,20 @@ export class AnalysisService {
     const job = await this.findOwnedJob(jobId, userId);
     const candidates = job.candidateRepoIds ?? [];
 
+    if (job.status === 'pass2_started') {
+      return { jobId, queued: candidates.length };
+    }
+    if (job.status !== 'pass1_complete') {
+      throw new BadRequestException(
+        `Cannot start pass 2 from status "${job.status}"`,
+      );
+    }
+    if (candidates.length === 0) {
+      job.status = 'pass2_complete';
+      await this.jobRepo.save(job);
+      return { jobId, queued: 0 };
+    }
+
     job.status = 'pass2_started';
     job.completedCount = 0;
     job.failedCount = 0;
@@ -186,6 +200,7 @@ export class AnalysisService {
         data: { jobId, repoId },
         opts: {
           attempts: 3,
+          jobId: `analysis:${jobId}:${repoId}`,
           backoff: { type: 'fixed', delay: 30_000 },
           removeOnComplete: true,
           removeOnFail: false,
