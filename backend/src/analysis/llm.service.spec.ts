@@ -205,7 +205,26 @@ describe('LlmService', () => {
       const service = new LlmService(configFor(OPENAI_ENV));
 
       await expect(service.analyzeRepo(CONTEXT)).rejects.toThrow(
-        'LLM returned invalid JSON',
+        'LLM returned invalid structured output after one repair attempt',
+      );
+    });
+
+    it('repairs one invalid structured response without resending repository data', async () => {
+      const transport = stubTransport(MockedOpenAiTransport, {
+        complete: jest
+          .fn()
+          .mockResolvedValueOnce('{"purpose":"missing required fields"}')
+          .mockResolvedValueOnce(VALID_JSON),
+      });
+      const service = new LlmService(configFor(OPENAI_ENV));
+
+      await expect(service.analyzeRepo(CONTEXT)).resolves.toMatchObject({
+        purpose: 'demo',
+      });
+
+      expect(transport.complete).toHaveBeenCalledTimes(2);
+      expect(transport.complete.mock.calls[1][1]).not.toContain(
+        CONTEXT.fullName,
       );
     });
 

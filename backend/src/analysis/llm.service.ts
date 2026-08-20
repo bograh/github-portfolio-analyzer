@@ -16,6 +16,16 @@ const DEFAULT_MAX_TOKENS = 2048;
 const DEFAULT_TEMPERATURE = 0;
 const DEFAULT_MAX_FILE_BYTES = 40_000;
 const DEFAULT_MAX_PROMPT_BYTES = 400_000;
+const REPAIR_SYSTEM_PROMPT = `You repair structured analysis output. Return ONLY a JSON object that conforms to the requested analysis schema. Do not include markdown or explanation.`;
+const REPAIR_USER_PROMPT =
+  'The previous output was invalid. Return a complete JSON analysis object with every required field, using only the schema requested by the system prompt.';
+
+export class LlmOutputError extends Error {
+  constructor() {
+    super('LLM returned invalid structured output after one repair attempt');
+    this.name = 'LlmOutputError';
+  }
+}
 
 @Injectable()
 export class LlmService {
@@ -85,14 +95,16 @@ export class LlmService {
       prompt.userPrompt,
     );
 
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(extractJsonObject(raw));
-    } catch {
-      throw new Error('LLM returned invalid JSON');
-    }
+    const first = parseResult(raw);
+    if (first !== null) return first;
 
-    return { ...parseAnalysisOutput(parsed), raw: parsed };
+    const repaired = await this.callWithRetry(
+      REPAIR_SYSTEM_PROMPT,
+      REPAIR_USER_PROMPT,
+    );
+    const parsed = parseResult(repaired);
+    if (parsed === null) throw new LlmOutputError();
+    return parsed;
   }
 
   private async callWithRetry(
@@ -118,6 +130,15 @@ export class LlmService {
     }
 
     throw lastError;
+  }
+}
+
+function parseResult(raw: string): RepoAnalysisResult | null {
+  try {
+    const parsed: unknown = JSON.parse(extractJsonObject(raw));
+    return { ...parseAnalysisOutput(parsed), raw: parsed };
+  } catch {
+    return null;
   }
 }
 
