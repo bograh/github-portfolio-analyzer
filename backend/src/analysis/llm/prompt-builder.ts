@@ -21,8 +21,8 @@ Analyze the provided repository context (README, manifests, sampled source) and 
   "architectural_patterns": string,
   "completeness": string,
   "notable_qualities": string[],
-  "complexity_score": number,
-  "resume_readiness_score": number,
+  "complexity_score": number between 0 and 1,
+  "resume_readiness_score": number between 0 and 1,
   "summary": string,
   "resume_bullet": string
 }
