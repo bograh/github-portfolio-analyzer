@@ -24,9 +24,10 @@ import { RateLimitModule } from './common/rate-limit.module';
         autoLoadEntities: true,
         synchronize: false, // use migrations
         migrations: [__dirname + '/database/migrations/*.{ts,js}'],
-        // Run migrations once as an explicit deployment step, not in every
-        // API replica during a rollout.
-        migrationsRun: false,
+        // Run migrations on boot in dev for convenience. In production they
+        // run as an explicit deployment step (`start:migrate`) so API
+        // replicas don't race each other during a rollout.
+        migrationsRun: config.get('NODE_ENV', 'development') !== 'production',
       }),
       inject: [ConfigService],
     }),
