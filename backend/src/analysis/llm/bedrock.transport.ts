@@ -96,4 +96,8 @@ export class BedrockTransport implements LlmTransport {
       $metadata?.httpStatusCode === 429
     );
   }
+
+  isBudgetExceeded(): boolean {
+    return false;
+  }
 }

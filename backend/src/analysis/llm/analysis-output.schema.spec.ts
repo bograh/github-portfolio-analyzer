@@ -36,4 +36,15 @@ describe('parseAnalysisOutput', () => {
       }),
     ).toThrow(/tech_stack|complexity_score/);
   });
+
+  it('accepts sentence-length notable qualities but keeps tech names short', () => {
+    const sentence = 'x'.repeat(400);
+    expect(
+      parseAnalysisOutput({ ...valid, notable_qualities: [sentence] })
+        .notableQualities,
+    ).toEqual([sentence]);
+    expect(() =>
+      parseAnalysisOutput({ ...valid, tech_stack: [sentence] }),
+    ).toThrow(/tech_stack/);
+  });
 });

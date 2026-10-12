@@ -17,4 +17,11 @@ export interface LlmTransport {
    * transport classifies its own.
    */
   isRateLimited(error: unknown): boolean;
+
+  /**
+   * Whether an error means the account's spend budget/quota is exhausted.
+   * These also tend to arrive as 429s but will not clear with a short
+   * backoff, so they must not be retried.
+   */
+  isBudgetExceeded(error: unknown): boolean;
 }

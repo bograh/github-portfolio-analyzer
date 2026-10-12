@@ -17,12 +17,12 @@ const SYSTEM_PROMPT = `You are a senior engineer assessing GitHub repositories f
 Analyze the provided repository context (README, manifests, sampled source) and respond with ONLY a JSON object of this exact shape:
 {
   "purpose": string,
-  "tech_stack": string[],
+  "tech_stack": string[] (short names, e.g. "PostgreSQL"),
   "architectural_patterns": string,
   "completeness": string,
-  "notable_qualities": string[],
-  "complexity_score": number,
-  "resume_readiness_score": number,
+  "notable_qualities": string[] (one concise sentence each, under 300 characters),
+  "complexity_score": number between 0 and 1,
+  "resume_readiness_score": number between 0 and 1,
   "summary": string,
   "resume_bullet": string
 }

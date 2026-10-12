@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { z } from 'zod';
 import type { RepoContext, RepoAnalysisResult } from './dto/analysis.dto';
 import type { LlmTransport } from './llm/llm-transport';
 import { OpenAiTransport } from './llm/openai.transport';
@@ -18,12 +19,20 @@ const DEFAULT_MAX_FILE_BYTES = 40_000;
 const DEFAULT_MAX_PROMPT_BYTES = 400_000;
 const REPAIR_SYSTEM_PROMPT = `You repair structured analysis output. Return ONLY a JSON object that conforms to the requested analysis schema. Do not include markdown or explanation.`;
 const REPAIR_USER_PROMPT =
-  'The previous output was invalid. Return a complete JSON analysis object with every required field, using only the schema requested by the system prompt.';
+  'The previous output was invalid. Return a complete JSON analysis object with every required field, using only the schema requested by the system prompt. Fix every validation error listed below and keep everything else unchanged.';
 
 export class LlmOutputError extends Error {
   constructor() {
     super('LLM returned invalid structured output after one repair attempt');
     this.name = 'LlmOutputError';
+  }
+}
+
+/** The provider account is out of budget; retrying will not help. */
+export class LlmBudgetExceededError extends Error {
+  constructor(cause: Error) {
+    super(`LLM budget exceeded: ${cause.message}`, { cause });
+    this.name = 'LlmBudgetExceededError';
   }
 }
 
@@ -97,15 +106,31 @@ export class LlmService {
     );
 
     const first = parseResult(raw);
-    if (first !== null) return this.withProvenance(first, startedAt, false);
+    if (first.ok) return this.withProvenance(first.value, startedAt, false);
+
+    this.logger.warn(
+      `LLM output failed validation: ${first.error}. Raw output: ${truncateForLog(raw)}`,
+    );
 
     const repaired = await this.callWithRetry(
       REPAIR_SYSTEM_PROMPT,
-      REPAIR_USER_PROMPT,
+      [
+        REPAIR_USER_PROMPT,
+        '',
+        `Validation errors: ${first.error}`,
+        '',
+        'Previous invalid output:',
+        truncateForRepair(raw),
+      ].join('\n'),
     );
     const parsed = parseResult(repaired);
-    if (parsed === null) throw new LlmOutputError();
-    return this.withProvenance(parsed, startedAt, true);
+    if (!parsed.ok) {
+      this.logger.warn(
+        `LLM repair output also failed validation: ${parsed.error}. Raw output: ${truncateForLog(repaired)}`,
+      );
+      throw new LlmOutputError();
+    }
+    return this.withProvenance(parsed.value, startedAt, true);
   }
 
   private withProvenance(
@@ -140,6 +165,9 @@ export class LlmService {
         return await this.transport.complete(systemPrompt, userPrompt);
       } catch (error) {
         lastError = error instanceof Error ? error : new Error(String(error));
+        if (this.transport.isBudgetExceeded(error)) {
+          throw new LlmBudgetExceededError(lastError);
+        }
         if (!this.transport.isRateLimited(error) || attempt === MAX_RETRIES) {
           throw lastError;
         }
@@ -155,15 +183,47 @@ export class LlmService {
   }
 }
 
-function parseResult(
-  raw: string,
-): Omit<RepoAnalysisResult, 'provenance'> | null {
+type ParseResult =
+  | { ok: true; value: Omit<RepoAnalysisResult, 'provenance'> }
+  | { ok: false; error: string };
+
+function parseResult(raw: string): ParseResult {
   try {
     const parsed: unknown = JSON.parse(extractJsonObject(raw));
-    return { ...parseAnalysisOutput(parsed), raw: parsed };
-  } catch {
-    return null;
+    return { ok: true, value: { ...parseAnalysisOutput(parsed), raw: parsed } };
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      return {
+        ok: false,
+        error: error.issues
+          .map(
+            (issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`,
+          )
+          .join('; '),
+      };
+    }
+    return {
+      ok: false,
+      error: `invalid JSON: ${error instanceof Error ? error.message : String(error)}`,
+    };
   }
+}
+
+const LOG_SNIPPET_LENGTH = 1_000;
+const REPAIR_SNIPPET_LENGTH = 8_000;
+
+function truncateForLog(raw: string): string {
+  const snippet = raw.slice(0, LOG_SNIPPET_LENGTH);
+  return raw.length > LOG_SNIPPET_LENGTH
+    ? `${snippet}... [truncated, ${raw.length} chars total]`
+    : snippet;
+}
+
+function truncateForRepair(raw: string): string {
+  const snippet = raw.slice(0, REPAIR_SNIPPET_LENGTH);
+  return raw.length > REPAIR_SNIPPET_LENGTH
+    ? `${snippet}... [truncated]`
+    : snippet;
 }
 
 function positiveIntegerEnv(

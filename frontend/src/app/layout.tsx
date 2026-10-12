@@ -28,7 +28,7 @@ export default function RootLayout({
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="h-full bg-bg text-fg">
+      <body suppressHydrationWarning className="h-full bg-bg text-fg">
         <ToastProvider>{children}</ToastProvider>
       </body>
     </html>

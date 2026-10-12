@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import pino from 'pino';
 import { requestContext } from './request-context.middleware';
 
@@ -12,7 +12,7 @@ const SENSITIVE_KEY =
 export class AppLogger {
   private readonly logger = pino({ level: process.env['LOG_LEVEL'] ?? 'info' });
 
-  constructor(private readonly writer?: LogWriter) {}
+  constructor(@Optional() private readonly writer?: LogWriter) {}
 
   error(event: string, fields: LogFields = {}): void {
     const entry = {

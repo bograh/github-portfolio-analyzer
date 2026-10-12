@@ -1,5 +1,5 @@
 import { ConfigService } from '@nestjs/config';
-import { LlmService } from './llm.service';
+import { LlmBudgetExceededError, LlmService } from './llm.service';
 import { OpenAiTransport } from './llm/openai.transport';
 import { BedrockTransport } from './llm/bedrock.transport';
 import type { LlmTransport } from './llm/llm-transport';
@@ -67,17 +67,23 @@ const BEDROCK_ENV = {
 function stubTransport(
   mocked: jest.MockedClass<typeof OpenAiTransport | typeof BedrockTransport>,
   overrides: Partial<LlmTransport> = {},
-): { complete: jest.Mock; isRateLimited: jest.Mock } {
+): {
+  complete: jest.Mock;
+  isRateLimited: jest.Mock;
+  isBudgetExceeded: jest.Mock;
+} {
   const instance = {
     name: 'stub',
     complete: jest.fn().mockResolvedValue(VALID_JSON),
     isRateLimited: jest.fn().mockReturnValue(false),
+    isBudgetExceeded: jest.fn().mockReturnValue(false),
     ...overrides,
   };
   mocked.mockImplementation(() => instance as unknown as OpenAiTransport);
   return instance as unknown as {
     complete: jest.Mock;
     isRateLimited: jest.Mock;
+    isBudgetExceeded: jest.Mock;
   };
 }
 
@@ -228,6 +234,11 @@ describe('LlmService', () => {
       expect(transport.complete.mock.calls[1][1]).not.toContain(
         CONTEXT.fullName,
       );
+      // The repair request tells the model exactly what failed validation.
+      // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
+      expect(transport.complete.mock.calls[1][1]).toContain(
+        'Validation errors: tech_stack',
+      );
     });
 
     it('retries with backoff while the transport reports rate limiting', async () => {
@@ -259,6 +270,22 @@ describe('LlmService', () => {
 
       await expect(service.analyzeRepo(CONTEXT)).rejects.toThrow(
         'AccessDenied',
+      );
+      expect(transport.complete).toHaveBeenCalledTimes(1);
+    });
+
+    it('fails fast without retrying when the budget is exhausted', async () => {
+      const transport = stubTransport(MockedOpenAiTransport, {
+        complete: jest
+          .fn()
+          .mockRejectedValue(new Error('429 ExceededBudget: over budget')),
+        isRateLimited: jest.fn().mockReturnValue(true),
+        isBudgetExceeded: jest.fn().mockReturnValue(true),
+      });
+      const service = new LlmService(configFor(OPENAI_ENV));
+
+      await expect(service.analyzeRepo(CONTEXT)).rejects.toBeInstanceOf(
+        LlmBudgetExceededError,
       );
       expect(transport.complete).toHaveBeenCalledTimes(1);
     });
