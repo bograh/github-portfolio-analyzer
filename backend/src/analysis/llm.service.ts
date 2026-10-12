@@ -28,6 +28,14 @@ export class LlmOutputError extends Error {
   }
 }
 
+/** The provider account is out of budget; retrying will not help. */
+export class LlmBudgetExceededError extends Error {
+  constructor(cause: Error) {
+    super(`LLM budget exceeded: ${cause.message}`, { cause });
+    this.name = 'LlmBudgetExceededError';
+  }
+}
+
 @Injectable()
 export class LlmService {
   private readonly logger = new Logger(LlmService.name);
@@ -157,6 +165,9 @@ export class LlmService {
         return await this.transport.complete(systemPrompt, userPrompt);
       } catch (error) {
         lastError = error instanceof Error ? error : new Error(String(error));
+        if (this.transport.isBudgetExceeded(error)) {
+          throw new LlmBudgetExceededError(lastError);
+        }
         if (!this.transport.isRateLimited(error) || attempt === MAX_RETRIES) {
           throw lastError;
         }

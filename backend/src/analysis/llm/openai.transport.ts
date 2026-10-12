@@ -40,6 +40,21 @@ export class OpenAiTransport implements LlmTransport {
   }
 
   isRateLimited(error: unknown): boolean {
-    return error instanceof OpenAI.APIError && error.status === 429;
+    return (
+      error instanceof OpenAI.APIError &&
+      error.status === 429 &&
+      !this.isBudgetExceeded(error)
+    );
+  }
+
+  /**
+   * Proxies such as LiteLLM report an exhausted spend budget as a 429
+   * (`ExceededBudget` / `budget_exceeded`); OpenAI itself uses
+   * `insufficient_quota`.
+   */
+  isBudgetExceeded(error: unknown): boolean {
+    if (!(error instanceof OpenAI.APIError)) return false;
+    const haystack = [error.code, error.type, error.message].join(' ');
+    return /budget|insufficient_quota/i.test(haystack);
   }
 }
