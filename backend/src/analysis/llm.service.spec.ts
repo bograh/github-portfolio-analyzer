@@ -228,6 +228,11 @@ describe('LlmService', () => {
       expect(transport.complete.mock.calls[1][1]).not.toContain(
         CONTEXT.fullName,
       );
+      // The repair request tells the model exactly what failed validation.
+      // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
+      expect(transport.complete.mock.calls[1][1]).toContain(
+        'Validation errors: tech_stack',
+      );
     });
 
     it('retries with backoff while the transport reports rate limiting', async () => {

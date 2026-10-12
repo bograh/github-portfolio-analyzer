@@ -19,7 +19,7 @@ const DEFAULT_MAX_FILE_BYTES = 40_000;
 const DEFAULT_MAX_PROMPT_BYTES = 400_000;
 const REPAIR_SYSTEM_PROMPT = `You repair structured analysis output. Return ONLY a JSON object that conforms to the requested analysis schema. Do not include markdown or explanation.`;
 const REPAIR_USER_PROMPT =
-  'The previous output was invalid. Return a complete JSON analysis object with every required field, using only the schema requested by the system prompt.';
+  'The previous output was invalid. Return a complete JSON analysis object with every required field, using only the schema requested by the system prompt. Fix every validation error listed below and keep everything else unchanged.';
 
 export class LlmOutputError extends Error {
   constructor() {
@@ -104,12 +104,17 @@ export class LlmService {
       `LLM output failed validation: ${first.error}. Raw output: ${truncateForLog(raw)}`,
     );
 
-    const repaired = await this.callWithRetry(REPAIR_SYSTEM_PROMPT, [
-      REPAIR_USER_PROMPT,
-      '',
-      'Previous invalid output:',
-      truncateForRepair(raw),
-    ].join('\n'));
+    const repaired = await this.callWithRetry(
+      REPAIR_SYSTEM_PROMPT,
+      [
+        REPAIR_USER_PROMPT,
+        '',
+        `Validation errors: ${first.error}`,
+        '',
+        'Previous invalid output:',
+        truncateForRepair(raw),
+      ].join('\n'),
+    );
     const parsed = parseResult(repaired);
     if (!parsed.ok) {
       this.logger.warn(
@@ -180,7 +185,9 @@ function parseResult(raw: string): ParseResult {
       return {
         ok: false,
         error: error.issues
-          .map((issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`)
+          .map(
+            (issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`,
+          )
           .join('; '),
       };
     }

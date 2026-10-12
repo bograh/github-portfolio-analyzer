@@ -1,7 +1,8 @@
 import { z } from 'zod';
 
 const boundedText = z.string().trim().min(1).max(4_000);
-const boundedList = z.array(z.string().trim().min(1).max(200)).max(30);
+const boundedList = (maxItemLength: number) =>
+  z.array(z.string().trim().min(1).max(maxItemLength)).max(30);
 
 /** Models frequently ignore a 0–1 scale and return 0–100; normalize that. */
 const unitScore = z
@@ -17,17 +18,21 @@ const textOrList = z
   .union([z.string(), z.array(z.string()), z.null()])
   .transform((value) =>
     Array.isArray(value)
-      ? value.map((item) => item.trim()).filter(Boolean).join('; ')
+      ? value
+          .map((item) => item.trim())
+          .filter(Boolean)
+          .join('; ')
       : value,
   )
   .pipe(boundedText.nullable());
 
 const AnalysisOutputSchema = z.object({
   purpose: boundedText,
-  tech_stack: boundedList,
+  tech_stack: boundedList(200),
   architectural_patterns: textOrList,
   completeness: textOrList,
-  notable_qualities: boundedList,
+  // Qualities are short sentences, not labels; models often run past 200 chars.
+  notable_qualities: boundedList(1_000),
   complexity_score: unitScore,
   resume_readiness_score: unitScore,
   summary: boundedText,
